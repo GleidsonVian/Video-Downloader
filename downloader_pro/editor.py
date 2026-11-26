@@ -6,7 +6,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from . import cortes, juncao, tema
+from . import avisos, cortes, juncao, tema
 from .arquivos import abrir_pasta, nome_livre
 from .config import EXT_VIDEO, PASTA_CORTES, PASTA_SCRIPT, PASTA_VIDEOS
 from .lista_cortes import ListaCortes
@@ -147,9 +147,9 @@ class JanelaEditor:
     def abrir_player(self):
         vlc = carregar_vlc()
         if vlc is None:
-            messagebox.showerror("VLC não encontrado",
-                                 "Para assistir e marcar os cortes, instale o VLC de 64 bits:\n\n"
-                                 "winget install VideoLAN.VLC\n\nou baixe em videolan.org", parent=self.janela)
+            avisos.avisar(self.janela, "VLC não encontrado: instale o VLC de 64 bits para usar o player.", "erro",
+                          detalhes="Para assistir e marcar os cortes, instale o VLC de 64 bits:\n\n"
+                                   "winget install VideoLAN.VLC\n\nou baixe em videolan.org")
             return
         if self.player and self.player.janela.winfo_exists():  # só um player por vez
             self.player.fechar()
@@ -179,7 +179,7 @@ class JanelaEditor:
         try:
             audio = self.painel_audio.opcoes()
         except ValueError as e:
-            messagebox.showwarning("Aviso", str(e), parent=self.janela)
+            avisos.avisar(self.janela, str(e), "aviso")
             return
         opcoes = dict(limitar_whatsapp=self.whatsapp_var.get(), equilibrar_volume=self.volume_var.get(),
                       usar_gpu=self.gpu_var.get(), **audio)
@@ -188,23 +188,21 @@ class JanelaEditor:
         if montagem and montagem["fonte"] == "prontos":  # junta cortes que já existem (não usa o vídeo nem a lista)
             vinhetas = bool(montagem["abertura"]) + bool(montagem["encerramento"])
             if not montagem["arquivos"] or len(montagem["arquivos"]) + vinhetas < 2:
-                messagebox.showwarning("Aviso", "Escolha pelo menos 2 cortes para juntar (botão \"+ Escolher cortes…\"), "
-                                       "ou 1 corte com uma vinheta.", parent=self.janela)
+                avisos.avisar(self.janela, "Escolha pelo menos 2 cortes para juntar (botão \"+ Escolher cortes…\"), "
+                              "ou 1 corte com uma vinheta.", "aviso")
                 return
             threading.Thread(target=self.montar_prontos, args=(opcoes, montagem), daemon=True).start()
             return
 
         if not self.video_atual:
-            messagebox.showwarning("Aviso", "Escolha um vídeo primeiro (ou use a montagem com cortes já gerados).",
-                                   parent=self.janela)
+            avisos.avisar(self.janela, "Escolha um vídeo primeiro (ou use a montagem com cortes já gerados).", "aviso")
             return
         lista, erros = self.lista.ler_cortes()
         if erros:
-            messagebox.showwarning("Aviso", "Corrija os cortes:\n\n" + "\n".join(erros), parent=self.janela)
+            avisos.avisar(self.janela, "Corrija os cortes:\n" + "\n".join(erros), "aviso", segundos=9)
             return
         if not lista:
-            messagebox.showwarning("Aviso", "Preencha pelo menos um corte (início e fim), ex: 15:05 e 16:20",
-                                   parent=self.janela)
+            avisos.avisar(self.janela, "Preencha pelo menos um corte (início e fim), ex: 15:05 e 16:20", "aviso")
             return
         if montagem and (len(lista) > 1 or montagem["abertura"] or montagem["encerramento"]):
             alvo, argumentos = self.fazer_montagem, (lista, opcoes, montagem)
@@ -248,10 +246,11 @@ class JanelaEditor:
                 **{**opcoes, **extra})
             self.com_plano_b(gerar, opcoes["usar_gpu"])
             self.terminar(f"✓ {nome} gerado em Cortes\\{os.path.basename(pasta)}")
+            self.na_tela(avisos.avisar, self.janela, f"{nome} pronto ✓", "sucesso", segundos=6)
             self.na_tela(abrir_pasta, pasta)
         except Exception as e:
             self.terminar("Erro ao montar o vídeo", erro=True)
-            self.na_tela(messagebox.showerror, "Erro", str(e), parent=self.janela)
+            self.na_tela(avisos.avisar, self.janela, "Não consegui montar o vídeo", "erro", detalhes=str(e))
 
     def fazer_montagem(self, lista, opcoes, montagem):
         """Junta os cortes da lista (tempos do vídeo atual), na ordem dela, num vídeo só"""
@@ -265,7 +264,7 @@ class JanelaEditor:
         try:
             trechos = juncao.trechos_de_arquivos(montagem["arquivos"])
         except RuntimeError as e:
-            self.na_tela(messagebox.showerror, "Erro", str(e), parent=self.janela)
+            self.na_tela(avisos.avisar, self.janela, str(e).split("\n")[0], "erro", detalhes=str(e))
             return
         self.executar_montagem(trechos, pasta, opcoes, montagem)
 
@@ -290,12 +289,15 @@ class JanelaEditor:
                     **{**opcoes, **extra})
                 self.com_plano_b(gerar, opcoes["usar_gpu"])
                 gerados.append(final)
+                self.na_tela(avisos.avisar, self.janela, f"{final} pronto ✓", "sucesso", segundos=2.5)
 
             self.terminar(f"✓ {len(gerados)} corte(s) gerado(s) em Cortes\\{os.path.basename(pasta)}")
+            self.na_tela(avisos.avisar, self.janela, f"{len(gerados)} corte(s) gerado(s)", "sucesso", segundos=6)
             self.na_tela(abrir_pasta, pasta)
         except Exception as e:
             self.terminar(f"Erro no corte {len(gerados) + 1} — {len(gerados)} gerado(s) antes do erro", erro=True)
-            self.na_tela(messagebox.showerror, "Erro", str(e), parent=self.janela)
+            self.na_tela(avisos.avisar, self.janela, f"Erro no corte {len(gerados) + 1} ({len(gerados)} gerado(s) "
+                         "antes do erro)", "erro", detalhes=str(e))
 
     def fechar(self):
         if self.processo_corte and self.processo_corte.poll() is None:

@@ -3,11 +3,10 @@ import os
 import re
 import threading
 import tkinter as tk
-from tkinter import messagebox
 
 import customtkinter as ctk
 
-from . import cookies, tema, ytdlp
+from . import avisos, cookies, tema, ytdlp
 from .arquivos import limpar_temporarios
 from .biblioteca import JanelaBiblioteca
 from .config import PASTA_MUSICAS, PASTA_VIDEOS
@@ -126,7 +125,7 @@ class JanelaPrincipal:
     def download(self, somente_audio=False):
         url = self.url_entry.get().strip()
         if not url:
-            self.na_tela(messagebox.showwarning, "Aviso", "Por favor, cole um link!")
+            self.na_tela(avisos.avisar, self.root, "Cole o link do vídeo primeiro.", "aviso")
             return
 
         self.na_tela(self.btn_download.configure, state="disabled")
@@ -140,31 +139,36 @@ class JanelaPrincipal:
 
         try:
             # Se o vídeo já foi baixado antes, o yt-dlp reaproveita o arquivo
-            caminho, erro, avisos = baixar(8)
+            caminho, erro, alertas = baixar(8)
             if erro and "not a bot" not in erro and "live event" not in erro:
                 # Pedaços quebrados no YouTube travam o download em paralelo; um por vez, o
                 # yt-dlp pula esses pedaços. Continua de onde parou, sem baixar tudo de novo.
                 self.na_tela(self.progress_label.configure, text="Tentando de novo em modo seguro (mais lento)…")
-                caminho, erro, avisos = baixar(1)
+                caminho, erro, alertas = baixar(1)
             if erro:
                 raise RuntimeError(erro)
             limpar_temporarios(caminho)
             self.na_tela(self.status_label.configure, text="Concluído com sucesso!", text_color=tema.VERDE_TEXTO)
-            if any("no longer valid" in aviso for aviso in avisos):
+            if any("no longer valid" in alerta for alerta in alertas):
                 self.na_tela(self.status_label.configure, text_color=tema.AMARELO,
                              text="Baixou, mas seus cookies não valem mais — exporte de novo antes que o YouTube bloqueie")
+                self.na_tela(avisos.avisar, self.root, "Seus cookies do YouTube não valem mais: exporte de novo "
+                             "antes que o YouTube bloqueie.", "aviso", segundos=10)
             titulo = os.path.splitext(os.path.basename(caminho))[0]
             if somente_audio:
                 self.na_tela(self.musica_baixada, caminho)
-                self.na_tela(messagebox.showinfo, "Sucesso", f"Música baixada:\n{titulo}")
+                self.na_tela(avisos.avisar, self.root, f"Música baixada: {titulo}", "sucesso")
             else:
                 self.video_pendente = caminho
                 self.na_tela(self.progress_label.configure, text="Pronto! Clique em Editar vídeo para cortar.")
+                self.na_tela(avisos.avisar, self.root, f"Vídeo baixado: {titulo}", "sucesso", segundos=6)
                 self.na_tela(self.atualizar_biblioteca)
         except Exception as e:
             erro = re.sub(r'\x1b\[[0-9;]*m', '', str(e))
-            self.na_tela(messagebox.showerror, "Erro",
-                         f"Ocorreu um problema: {erro}\n\n{ytdlp.dica_do_erro(erro, bool(arquivo_cookies))}")
+            dica = ytdlp.dica_do_erro(erro, bool(arquivo_cookies))
+            # O aviso mostra só a primeira linha da dica; o texto completo (erro + dica + passos) fica em "Detalhes"
+            self.na_tela(avisos.avisar, self.root, dica.split("\n")[0], "erro",
+                         detalhes=f"Ocorreu um problema: {erro}\n\n{dica}")
             self.na_tela(self.status_label.configure, text="Erro no processo", text_color=tema.VERMELHO_TEXTO)
         finally:
             self.na_tela(self.btn_download.configure, state="normal")

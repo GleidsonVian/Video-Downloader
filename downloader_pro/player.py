@@ -1,11 +1,10 @@
 """Player (VLC) para assistir o vídeo e marcar o início/fim dos cortes."""
 import os
 import tkinter as tk
-from tkinter import messagebox
 
 import customtkinter as ctk
 
-from . import tema
+from . import avisos, tema
 from .tempos import tempo_curto
 
 
@@ -31,6 +30,7 @@ class PlayerCortes:
 
     VELOCIDADES = (1, 1.5, 2, 3, 4)
     FUNDO = tema.FUNDO
+    MUDO = False  # lembrado entre uma abertura do player e a próxima (enquanto o programa estiver aberto)
 
     def __init__(self, janela_pai, caminho, vlc, lista_cortes):
         self.lista = lista_cortes
@@ -59,6 +59,10 @@ class PlayerCortes:
         self.player.play()
         self.velocidade = 1
         self.mudar_velocidade(1)
+        self.mudo = PlayerCortes.MUDO
+        self.aplicar_mudo()
+        # O VLC só aceita o mudo depois que a saída de áudio abre: repete um instante depois
+        self.janela.after(700, self.aplicar_mudo)
         self.atualizar_botao_marcar()
         self.janela.focus_force()
         self.atualizar()
@@ -94,6 +98,10 @@ class PlayerCortes:
             b.pack(side=tk.LEFT, padx=2)
             self.botoes_velocidade[v] = b
 
+        # Mudo: o som do vídeo atrapalha quando você só quer achar os momentos (atalho: S)
+        self.btn_mudo = tema.botao(barra, "🔊 Som", tema.CINZA, self.alternar_mudo, altura=34, width=86)
+        self.btn_mudo.pack(side=tk.RIGHT)
+
         # Botão de marcar numa linha própria, para o texto "FECHAR CORTE (início → agora)" caber inteiro
         barra_marcar = ctk.CTkFrame(self.janela, fg_color="transparent")
         barra_marcar.pack(pady=(4, 6))
@@ -102,14 +110,15 @@ class PlayerCortes:
         self.btn_cancelar = tema.botao(barra_marcar, "Cancelar (Esc)", tema.CINZA, self.cancelar_marcacao, altura=48)
 
         self.info_label = tema.rotulo(
-            self.janela, "Espaço: pausar  •  ← →: 5s  •  ↑ ↓: velocidade  •  M: marcar  •  Esc: cancelar marcação",
+            self.janela, "Espaço: pausar  •  ← →: 5s  •  ↑ ↓: velocidade  •  S: mudo  •  M: marcar  •  Esc: cancelar marcação",
             11, suave=True)
         self.info_label.pack(pady=(0, 10))
 
         for tecla, acao in (("<space>", lambda e: self.play_pause()), ("<Left>", lambda e: self.pular(-5)),
                             ("<Right>", lambda e: self.pular(5)), ("<Up>", lambda e: self.passo_velocidade(1)),
                             ("<Down>", lambda e: self.passo_velocidade(-1)), ("<m>", lambda e: self.marcar()),
-                            ("<M>", lambda e: self.marcar()), ("<Escape>", lambda e: self.cancelar_marcacao())):
+                            ("<M>", lambda e: self.marcar()), ("<Escape>", lambda e: self.cancelar_marcacao()),
+                            ("<s>", lambda e: self.alternar_mudo()), ("<S>", lambda e: self.alternar_mudo())):
             self.janela.bind(tecla, acao)
 
     # --- Reprodução ---
@@ -145,6 +154,21 @@ class PlayerCortes:
         self.player.set_rate(v)
         for valor, botao in self.botoes_velocidade.items():
             botao.configure(fg_color=(tema.AZUL if valor == v else tema.CINZA)[0], hover_color=(tema.AZUL if valor == v else tema.CINZA)[1])
+
+    def aplicar_mudo(self):
+        """Liga ou desliga o som do VLC conforme self.mudo e atualiza o botão"""
+        if not self.janela.winfo_exists():
+            return
+        self.player.audio_set_mute(self.mudo)
+        if self.mudo:
+            self.btn_mudo.configure(text="🔇 Mudo", fg_color=tema.VERMELHO[0], hover_color=tema.VERMELHO[1])
+        else:
+            self.btn_mudo.configure(text="🔊 Som", fg_color=tema.CINZA[0], hover_color=tema.CINZA[1])
+
+    def alternar_mudo(self):
+        self.mudo = not self.mudo
+        PlayerCortes.MUDO = self.mudo
+        self.aplicar_mudo()
 
     def passo_velocidade(self, direcao):
         i = self.VELOCIDADES.index(self.velocidade) + direcao
@@ -204,10 +228,12 @@ class PlayerCortes:
         else:
             inicio, fim = sorted((self.inicio_marcado, agora))
             if fim - inicio < 1:
-                messagebox.showwarning("Aviso", "O corte precisa ter pelo menos 1 segundo.", parent=self.janela)
+                avisos.avisar(self.janela, "O corte precisa ter pelo menos 1 segundo.", "aviso")
                 return
             # Arredonda para fora, para o corte não perder o começo nem o fim do movimento
             self.lista.adicionar_corte(int(inicio), int(fim) + (fim % 1 > 0))
+            avisos.avisar(self.janela, f"Corte marcado: {tempo_curto(inicio)} → {tempo_curto(fim)}", "sucesso",
+                          segundos=2.5)
             self.inicio_marcado = None
             self.marcados += 1
             self.info_label.configure(text_color=tema.VERDE_TEXTO, text=f"✓ {self.marcados} corte(s) marcado(s) nesta sessão — "

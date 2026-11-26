@@ -7,7 +7,7 @@ from tkinter import messagebox, ttk
 
 import customtkinter as ctk
 
-from . import tema
+from . import avisos, tema
 from .arquivos import abrir_pasta, enviar_para_lixeira, formatar_tamanho, tamanho_de
 from .config import EXT_AUDIO, EXT_VIDEO, PASTA_CORTES, PASTA_MUSICAS, PASTA_VIDEOS
 
@@ -149,7 +149,7 @@ class JanelaBiblioteca:
     def primeiro(self):
         itens = self.selecionados()
         if not itens:
-            messagebox.showinfo("Biblioteca", "Selecione um item na lista.", parent=self.janela)
+            avisos.avisar(self.janela, "Selecione um item na lista.", "aviso")
         return itens[0] if itens else None
 
     def abrir(self):
@@ -171,14 +171,14 @@ class JanelaBiblioteca:
         if not caminho:
             return
         if not caminho.lower().endswith(EXT_VIDEO):
-            messagebox.showinfo("Biblioteca", "Só vídeos podem ser abertos no editor.", parent=self.janela)
+            avisos.avisar(self.janela, "Só vídeos podem ser abertos no editor.", "aviso")
             return
         self.editar_video(caminho)
 
     def apagar(self):
         itens = self.selecionados()
         if not itens:
-            messagebox.showinfo("Biblioteca", "Selecione o que quer apagar.", parent=self.janela)
+            avisos.avisar(self.janela, "Selecione o que quer apagar.", "aviso")
             return
         # Selecionar uma aula e um corte dentro dela ao mesmo tempo: a pasta já inclui o arquivo
         itens = [c for c in itens if not any(o != c and c.startswith(o + os.sep) for o in itens)]
@@ -190,6 +190,8 @@ class JanelaBiblioteca:
             return
         falhas = [os.path.basename(c) for c in itens if not enviar_para_lixeira(c)]
         if falhas:
-            messagebox.showwarning("Apagar", "Não consegui apagar (algum programa está usando?):\n\n"
-                                   + "\n".join(falhas), parent=self.janela)
+            avisos.avisar(self.janela, f"Não consegui apagar {len(falhas)} item(ns): algum programa está usando?",
+                          "erro", detalhes="Não consegui apagar (algum programa está usando?):\n\n" + "\n".join(falhas))
+        else:
+            avisos.avisar(self.janela, f"{len(itens)} item(ns) enviado(s) para a Lixeira", "sucesso")
         self.atualizar()

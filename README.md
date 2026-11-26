@@ -5,7 +5,7 @@ Programa com interface gráfica para baixar vídeos do YouTube (até 1080p) e ge
 ## Funcionalidades
 
 - Download em até 1080p, preferindo H.264 (abre em qualquer player e no celular)
-- **Player para marcar cortes**: assista em 1x a 4x, clique em *Marcar início* e *Fechar corte* e o corte entra na lista (requer o [VLC](https://www.videolan.org/) de 64 bits)
+- **Player para marcar cortes**: assista em 1x a 4x (com botão de **mudo**, atalho `S`), clique em *Marcar início* e *Fechar corte* e o corte entra na lista (requer o [VLC](https://www.videolan.org/) de 64 bits)
 - **Música de fundo**: baixe só o áudio (MP3, ~5 MB) e use como fundo dos cortes, misturada à voz ou no lugar do áudio original. Dá para escolher **várias músicas**: elas tocam em sequência, com transição suave, e a lista recomeça se o vídeo for mais longo
 - **Montagem**: junta os cortes num vídeo só, na ordem que você escolher (▲ ▼), com transição (corte seco ou fade) e a música por cima. Pode juntar os tempos da lista **ou cortes que você já gerou** (arquivos prontos, mesmo de aulas diferentes). Aceita **vinheta de abertura e de encerramento** (imagem ou vídeo, como o logo do grupo)
 - **Biblioteca**: vídeos, músicas e cortes com o tamanho de cada um; abrir, editar e apagar (vai para a Lixeira)
@@ -13,6 +13,7 @@ Programa com interface gráfica para baixar vídeos do YouTube (até 1080p) e ge
 - Vários cortes de uma vez; cada um nasce com um nome padrão (*Corte 1*, *Corte 2*…) que você pode trocar
 - Corte exato no segundo pedido, com barra de progresso
 - Visual moderno (tema escuro, [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter))
+- **Avisos no canto da janela** (verde, amarelo, vermelho) que somem sozinhos, no lugar de caixas que travam a tela; os erros ficam até você fechar e têm botão *Detalhes*
 - Opção **Caber no WhatsApp**: comprime cortes longos para ficarem abaixo de 180 MB
 - Opção **Equilibrar volume do áudio**: aumenta falas baixas sem estourar o som alto
 - Organização automática: `Vídeos/` para os downloads e `Cortes/<nome do vídeo>/` para os cortes
@@ -109,6 +110,7 @@ downloader_pro/
   editor.py                janela do editor
   biblioteca.py            janela da biblioteca
   interface.py             janela principal (download)
+  avisos.py                avisos discretos no canto da janela
   sistema.py               utilitários de janela e processos
 ```
 
