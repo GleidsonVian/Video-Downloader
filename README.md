@@ -9,6 +9,7 @@ Programa com interface gráfica para baixar vídeos do YouTube (até 1080p) e ge
 - **Música de fundo**: baixe só o áudio (MP3, ~5 MB) e use como fundo dos cortes, misturada à voz ou no lugar do áudio original. Dá para escolher **várias músicas**: elas tocam em sequência, com transição suave, e a lista recomeça se o vídeo for mais longo
 - **Montagem**: junta os cortes num vídeo só, na ordem que você escolher (▲ ▼), com transição (corte seco ou fade) e a música por cima. Pode juntar os tempos da lista **ou cortes que você já gerou** (arquivos prontos, mesmo de aulas diferentes). Aceita **vinheta de abertura e de encerramento** (imagem ou vídeo, como o logo do grupo)
 - **Cortes automáticos**: o botão *✨ Cortes automáticos…* cria a lista sozinho, dividindo o vídeo em **partes iguais** (30 s a 10 min) ou escolhendo os **momentos mais fortes** do áudio (palmas, berimbau, a roda esquentando). Você confere a lista antes de gerar
+- **Lote rápido e à prova de queda**: gera até 4 cortes ao mesmo tempo e, se o lote parar no meio (erro, queda de energia), é só clicar em Gerar de novo: os cortes já prontos com as mesmas opções são pulados e só faltam os restantes. Mudou a música ou a logo? Os cortes são refeitos
 - **Logo em cada corte** (opcional): ligue *Colocar em cada corte gerado* no card de vinhetas e todo corte ganha a abertura no início e o encerramento no fim
 - **Biblioteca**: vídeos, músicas e cortes com o tamanho de cada um; abrir, editar e apagar (vai para a Lixeira)
 - **Durações na tela**: cada corte e cada música mostram a própria duração; a montagem mostra o total ("Montagem: 9 min 23 s") e a lista de músicas diz se a trilha cobre o vídeo ou quantas vezes ela repete
@@ -107,6 +108,8 @@ downloader_pro/
   lista_cortes.py          tabela de cortes (início / fim / nome)
   automatico.py            partes iguais e momentos fortes (análise de áudio)
   janela_automatico.py     janela dos cortes automáticos
+  lote.py                  cortes em paralelo e retomada do lote (.progresso.json)
+  painel_saida.py          card de saída (WhatsApp, volume, placa, paralelos, retomar)
   painel_vinhetas.py       abertura/encerramento (montagem e cada corte)
   painel_audio.py          escolha das músicas de fundo
   trilha.py                junta várias músicas numa trilha (sequência, transição, repetição)

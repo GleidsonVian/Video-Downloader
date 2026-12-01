@@ -6,13 +6,14 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from . import avisos, cortes, juncao, tema
+from . import avisos, cortes, juncao, lote, tema
 from .arquivos import abrir_pasta, nome_livre
 from .config import EXT_VIDEO, PASTA_CORTES, PASTA_SCRIPT, PASTA_VIDEOS, PASTA_VINHETAS
 from .janela_automatico import JanelaAutomatico
 from .lista_cortes import ListaCortes
 from .painel_audio import PainelAudio
 from .painel_montagem import PainelMontagem
+from .painel_saida import PainelSaida
 from .painel_vinhetas import PainelVinhetas
 from .player import PlayerCortes, carregar_vlc
 from .sistema import agendar, encerrar_processo
@@ -32,7 +33,7 @@ class JanelaEditor:
         self.player = None
         self.automatico = None
         self.vinhetas_lidas = None  # data da pasta Vinhetas/ na última leitura
-        self.processo_corte = None
+        self.processos_corte = {}  # ffmpeg em andamento (vários, quando os cortes saem em paralelo)
 
         self.janela = ctk.CTkFrame(pai, fg_color="transparent")
         self.raiz = pai.winfo_toplevel()  # janelas (player, automático) e avisos pertencem à janela principal
@@ -74,16 +75,8 @@ class JanelaEditor:
         self.lista.pack(fill=tk.BOTH, expand=True, padx=10, pady=(6, 12))
 
         # --- Direita: saída, montagem e áudio ---
-        quadro_saida = tema.cartao(direita, "Saída")
-        quadro_saida.pack(fill=tk.X)
-        self.whatsapp_var = tk.BooleanVar(value=True)
-        self.volume_var = tk.BooleanVar(value=True)
-        # Desligada por padrão: o ganho é pequeno com o equilíbrio de volume ligado e o arquivo sai maior
-        self.gpu_var = tk.BooleanVar(value=False)
-        tema.chave(quadro_saida, "Caber no WhatsApp (até 180 MB)", self.whatsapp_var).pack(anchor="w", padx=16, pady=(8, 0))
-        tema.chave(quadro_saida, "Equilibrar volume do áudio", self.volume_var).pack(anchor="w", padx=16, pady=(8, 0))
-        self.check_gpu = tema.chave(quadro_saida, "Usar placa de vídeo (mais rápido)", self.gpu_var)
-        self.check_gpu.pack(anchor="w", padx=16, pady=(8, 14))
+        self.painel_saida = PainelSaida(direita)
+        self.painel_saida.pack(fill=tk.X)
 
         embaixo = ctk.CTkFrame(self.janela, fg_color="transparent")
         self.btn_corte = tema.botao(embaixo, "GERAR CORTES", tema.AZUL, self.start_corte_thread, altura=50)
@@ -146,8 +139,7 @@ class JanelaEditor:
 
     def detectar_placa(self):
         if not cortes.placa_amd_disponivel():
-            self.na_tela(self.gpu_var.set, False)
-            self.na_tela(self.check_gpu.configure, state="disabled", text="Placa de vídeo AMD não detectada")
+            self.na_tela(self.painel_saida.sem_placa)
 
     # --- Vídeo e player ---
     def selecionar_video(self, caminho):
@@ -187,9 +179,13 @@ class JanelaEditor:
         self.player = PlayerCortes(self.raiz, self.video_atual, vlc, self.lista)
 
     # --- Cortes ---
-    def registrar_processo(self, processo):
-        self.processo_corte = processo
-        self.ao_iniciar_processo(processo)
+    def registrar_processo(self, chave, processo):
+        """ao_iniciar do ffmpeg: recebe o processo ao começar e None ao terminar"""
+        if processo is None:
+            self.processos_corte.pop(chave, None)
+        else:
+            self.processos_corte[chave] = processo
+            self.ao_iniciar_processo(processo)
 
     def pasta_da_aula(self, criar=True):
         pasta = os.path.join(PASTA_CORTES, os.path.splitext(os.path.basename(self.video_atual))[0])
@@ -212,8 +208,7 @@ class JanelaEditor:
         except ValueError as e:
             avisos.avisar(self.raiz, str(e), "aviso")
             return
-        opcoes = dict(limitar_whatsapp=self.whatsapp_var.get(), equilibrar_volume=self.volume_var.get(),
-                      usar_gpu=self.gpu_var.get(), **audio)
+        opcoes = {**self.painel_saida.opcoes(), **audio}
         montagem = self.painel_montagem.opcoes()
 
         if montagem and montagem["fonte"] == "prontos":  # junta cortes que já existem (não usa o vídeo nem a lista)
@@ -272,7 +267,7 @@ class JanelaEditor:
             caminho = nome_livre(pasta, montagem["nome"])  # não sobrescreve uma montagem anterior
             nome = os.path.basename(caminho)
             gerar = lambda **extra: juncao.juntar_cortes(
-                trechos, caminho, montagem["transicao"], ao_iniciar=self.registrar_processo,
+                trechos, caminho, montagem["transicao"], ao_iniciar=lambda p: self.registrar_processo("montagem", p),
                 abertura=montagem["abertura"], encerramento=montagem["encerramento"],
                 duracao_imagem=montagem["duracao_imagem"],
                 ao_progresso=lambda f: self.mostrar_andamento(
@@ -303,46 +298,60 @@ class JanelaEditor:
         self.executar_montagem(trechos, pasta, opcoes, montagem)
 
     def fazer_cortes(self, lista, opcoes, vinhetas=None):
-        """Gera um arquivo para cada corte da lista. Com 'vinhetas' (dict do PainelVinhetas), cada corte ganha a
-        abertura no começo e o encerramento no fim (a logo do grupo, por exemplo)."""
+        """Gera um arquivo para cada corte da lista, vários ao mesmo tempo, pulando os que já estão prontos.
+        Com 'vinhetas' (dict do PainelVinhetas), cada corte ganha a abertura no começo e o encerramento no fim."""
         video, pasta = self.video_atual, self.pasta_da_aula()
         self.na_tela(self.btn_corte.configure, state="disabled")
-        gerados, usados = [], set()
-        try:
-            for i, (inicio, fim, nome) in enumerate(lista):
-                nome = nome or f"corte {formatar_tempo(inicio)} a {formatar_tempo(fim)}"
-                # Dois cortes com o mesmo nome na lista: numera o segundo
-                final, n = nome, 2
-                while final.lower() in usados:
-                    final, n = f"{nome} ({n})", n + 1
-                usados.add(final.lower())
+        registro, retomar = lote.Manifesto(pasta), self.painel_saida.retomar.get()
+        tarefas, usados = [], set()
+        for inicio, fim, nome in lista:
+            nome = nome or f"corte {formatar_tempo(inicio)} a {formatar_tempo(fim)}"
+            final, n = nome, 2  # dois cortes com o mesmo nome na lista: numera o segundo
+            while final.lower() in usados:
+                final, n = f"{nome} ({n})", n + 1
+            usados.add(final.lower())
+            tarefas.append({"inicio": inicio, "fim": fim, "nome": final, "caminho": os.path.join(pasta, final + ".mp4"),
+                            "assinatura": lote.assinatura(video, inicio, fim, opcoes, vinhetas)})
 
-                caminho = os.path.join(pasta, final + ".mp4")
-                andamento = lambda f, i=i, final=final: self.mostrar_andamento(
-                    f"Corte {i + 1} de {len(lista)} — {final} ({f * 100:.0f}%)", (i + f) / len(lista))
-                if vinhetas:
-                    gerar = lambda **extra: juncao.juntar_cortes(
-                        [(video, inicio, fim)], caminho, TRANSICAO_NO_CORTE, ao_iniciar=self.registrar_processo,
-                        abertura=vinhetas["abertura"], encerramento=vinhetas["encerramento"],
-                        duracao_imagem=vinhetas["duracao_imagem"], ao_progresso=andamento, **{**opcoes, **extra})
-                else:
-                    gerar = lambda **extra: cortes.gerar_corte(
-                        video, inicio, fim, caminho, ao_iniciar=self.registrar_processo, ao_progresso=andamento,
-                        **{**opcoes, **extra})
-                self.com_plano_b(gerar, opcoes["usar_gpu"])
-                gerados.append(final)
-                self.na_tela(avisos.avisar, self.raiz, f"{final} pronto ✓", "sucesso", segundos=2.5)
+        def trabalhar(i, t, ao_fracao):
+            if retomar and registro.pronto(t["caminho"], t["assinatura"]):
+                return False  # já foi gerado com estas mesmas opções
+            registro.iniciar(t["caminho"])
+            iniciar = lambda p: self.registrar_processo(i, p)
+            if vinhetas:
+                gerar = lambda **extra: juncao.juntar_cortes(
+                    [(video, t["inicio"], t["fim"])], t["caminho"], TRANSICAO_NO_CORTE, ao_iniciar=iniciar,
+                    abertura=vinhetas["abertura"], encerramento=vinhetas["encerramento"],
+                    duracao_imagem=vinhetas["duracao_imagem"], ao_progresso=ao_fracao, **{**opcoes, **extra})
+            else:
+                gerar = lambda **extra: cortes.gerar_corte(
+                    video, t["inicio"], t["fim"], t["caminho"], ao_iniciar=iniciar, ao_progresso=ao_fracao,
+                    **{**opcoes, **extra})
+            self.com_plano_b(gerar, opcoes["usar_gpu"])
+            registro.concluir(t["caminho"], t["assinatura"])
+            self.na_tela(avisos.avisar, self.raiz, f"{t['nome']} pronto ✓", "sucesso", segundos=2.5)
+            return True
 
-            self.terminar(f"✓ {len(gerados)} corte(s) gerado(s) em Cortes\\{os.path.basename(pasta)}")
-            self.na_tela(avisos.avisar, self.raiz, f"{len(gerados)} corte(s) gerado(s)", "sucesso", segundos=6)
-            self.na_tela(abrir_pasta, pasta)
-        except Exception as e:
-            self.terminar(f"Erro no corte {len(gerados) + 1} — {len(gerados)} gerado(s) antes do erro", erro=True)
-            self.na_tela(avisos.avisar, self.raiz, f"Erro no corte {len(gerados) + 1} ({len(gerados)} gerado(s) "
-                         "antes do erro)", "erro", detalhes=str(e))
+        def andamento(prontos, total, geral, rodando):
+            self.mostrar_andamento(f"Cortes: {prontos} de {total} prontos ({rodando} em andamento) — "
+                                   f"{geral * 100:.0f}%", geral)
+
+        gerados, pulados, erros = lote.executar(tarefas, trabalhar, self.painel_saida.paralelos(), andamento)
+        local = "Cortes" + os.sep + os.path.basename(pasta)
+        if erros:
+            i, erro = erros[0]
+            self.terminar(f"Erro no corte \"{tarefas[i]['nome']}\" — {gerados + pulados} pronto(s). "
+                          "Gere de novo para continuar de onde parou.", erro=True)
+            self.na_tela(avisos.avisar, self.raiz, f"Erro no corte \"{tarefas[i]['nome']}\" ({gerados + pulados} "
+                         "pronto(s)). Clique em Gerar de novo para continuar.", "erro", detalhes=str(erro))
+            return
+        extra = f" ({pulados} já estavam prontos)" if pulados else ""
+        self.terminar(f"✓ {gerados + pulados} corte(s) em {local}{extra}")
+        self.na_tela(avisos.avisar, self.raiz, f"{gerados} corte(s) gerado(s){extra}", "sucesso", segundos=6)
+        self.na_tela(abrir_pasta, pasta)
 
     def gerando(self):
-        return bool(self.processo_corte and self.processo_corte.poll() is None)
+        return any(p.poll() is None for p in list(self.processos_corte.values()))
 
     def encerrar(self):
         """Chamado ao fechar o programa: confirma se há cortes sendo gerados e fecha o player e os cortes
@@ -351,7 +360,8 @@ class JanelaEditor:
             if not messagebox.askyesno("Cortes em andamento",
                                        "Ainda há cortes sendo gerados. Fechar e cancelar?", parent=self.raiz):
                 return False
-            encerrar_processo(self.processo_corte)
+            for processo in list(self.processos_corte.values()):
+                encerrar_processo(processo)
         if self.player and self.player.janela.winfo_exists():
             self.player.fechar()
         if self.automatico and self.automatico.janela.winfo_exists():
