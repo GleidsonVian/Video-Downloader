@@ -8,9 +8,14 @@ from .arquivos import nome_de_arquivo
 from .tempos import formatar_tempo, para_segundos, tempo_curto
 
 
+TEXTO_DICA = "Tempos em minutos:segundos (ex: 15:05)  •  Enter no nome cria outro corte"
+LOTE = 3  # linhas criadas por vez em adicionar_cortes: a janela continua respondendo entre um lote e outro
+
+
 class ListaCortes(ctk.CTkFrame):
-    def __init__(self, pai, nomes_existentes=None, altura=250):
-        """nomes_existentes(): nomes já usados por cortes gravados (para o nome padrão não repetir)"""
+    def __init__(self, pai, nomes_existentes=None, altura=250, ao_automatico=None):
+        """nomes_existentes(): nomes já usados por cortes gravados (para o nome padrão não repetir);
+        ao_automatico(): se dado, aparece o botão "Cortes automáticos" que chama essa função"""
         super().__init__(pai, fg_color="transparent")
         self.nomes_existentes = nomes_existentes or (lambda: [])
         self.linhas = []
@@ -22,10 +27,15 @@ class ListaCortes(ctk.CTkFrame):
                 side=tk.LEFT, padx=(0, 6), fill=tk.X, expand=not largura)
 
         # Botão e dica primeiro (embaixo): a lista ocupa o que sobrar e nunca esconde o botão
-        tema.rotulo(self, "Tempos em minutos:segundos (ex: 15:05)  •  Enter no nome cria outro corte", 11,
-                    suave=True).pack(side=tk.BOTTOM, anchor="w", padx=6, pady=(6, 0))
-        tema.botao(self, "+ Adicionar corte", tema.CINZA, self.adicionar_linha, altura=34).pack(
-            side=tk.BOTTOM, anchor="w", padx=6, pady=(6, 0))
+        self.dica = tema.rotulo(self, TEXTO_DICA, 11, suave=True)
+        self.dica.pack(side=tk.BOTTOM, anchor="w", padx=6, pady=(6, 0))
+        self.pendentes = 0  # linhas que ainda estão sendo criadas em lote (adicionar_cortes)
+        botoes = ctk.CTkFrame(self, fg_color="transparent")
+        botoes.pack(side=tk.BOTTOM, anchor="w", padx=6, pady=(6, 0))
+        tema.botao(botoes, "+ Adicionar corte", tema.CINZA, self.adicionar_linha, altura=34).pack(side=tk.LEFT)
+        if ao_automatico:
+            tema.botao(botoes, "✨ Cortes automáticos…", tema.ROXO, ao_automatico, altura=34).pack(
+                side=tk.LEFT, padx=(8, 0))
         self.quadro = ctk.CTkScrollableFrame(self, fg_color="transparent", height=altura)
         self.quadro.pack(fill=tk.BOTH, expand=True)
         self.adicionar_linha()
@@ -50,8 +60,8 @@ class ListaCortes(ctk.CTkFrame):
     def rolar_ate_o_fim(self):
         self.after(60, lambda: self.quadro._parent_canvas.yview_moveto(1.0))
 
-    def adicionar_linha(self, focar=True):
-        padrao = self.nome_padrao()
+    def adicionar_linha(self, focar=True, rolar=True, nome=None):
+        padrao = nome if nome is not None else self.nome_padrao()
         linha = ctk.CTkFrame(self.quadro, fg_color="transparent")
         linha.pack(fill=tk.X, pady=3)
         inicio = tema.campo(linha, width=74, justify="center", placeholder_text="00:00")
@@ -70,7 +80,8 @@ class ListaCortes(ctk.CTkFrame):
         self.linhas.append({"frame": linha, "inicio": inicio, "fim": fim, "nome": nome, "nome_padrao": padrao})
         if focar:
             inicio.focus_set()
-        self.rolar_ate_o_fim()
+        if rolar:
+            self.rolar_ate_o_fim()
         return self.linhas[-1]
 
     def adicionar_corte(self, inicio, fim):
@@ -82,6 +93,58 @@ class ListaCortes(ctk.CTkFrame):
         linha["inicio"].insert(0, tempo_curto(inicio))
         linha["fim"].insert(0, tempo_curto(fim))
         self.rolar_ate_o_fim()
+
+    def limpar(self):
+        """Apaga todas as linhas e volta a uma linha em branco"""
+        for linha in self.linhas:
+            linha["frame"].destroy()
+        self.linhas = []
+        self.adicionar_linha(focar=False)
+
+    def adicionar_cortes(self, cortes, substituir=False, ao_terminar=None):
+        """Cria várias linhas. cortes: [(início, fim, nome)] em segundos; 'substituir' apaga antes todos os
+        cortes que já estão na lista.
+
+        Cada linha tem vários componentes e criá-los leva ~0,1 s: com dezenas de linhas, fazer tudo de uma vez
+        congelaria a janela. Por isso as linhas são criadas em lotes pequenos (a janela segue respondendo e o
+        andamento aparece na dica de baixo). ao_terminar(quantidade) é chamado quando acabar.
+        """
+        if substituir:
+            self.limpar()
+        fila, total = list(cortes), len(cortes)
+        vazias = [l for l in self.linhas if self.vazia(l)]  # procura as linhas em branco uma vez só
+        self.pendentes = total
+
+        def lote():
+            if not self.winfo_exists():
+                return
+            for _ in range(LOTE):
+                if not fila:
+                    break
+                inicio, fim, nome = fila.pop(0)
+                if vazias:
+                    linha = vazias.pop(0)
+                    linha["nome"].delete(0, tk.END)
+                    linha["nome"].insert(0, nome)
+                else:  # a linha nova já nasce com o nome (sem recalcular o nome padrão a cada uma)
+                    linha = self.adicionar_linha(focar=False, rolar=False, nome=nome)
+                linha["inicio"].delete(0, tk.END)
+                linha["fim"].delete(0, tk.END)
+                linha["inicio"].insert(0, tempo_curto(inicio))
+                linha["fim"].insert(0, tempo_curto(fim))
+                self.pendentes -= 1
+            if fila:
+                self.dica.configure(text=f"Criando as linhas…  {total - len(fila)} de {total}", text_color=tema.AMARELO)
+                self.after(1, lote)
+            else:
+                self.dica.configure(text=TEXTO_DICA, text_color=tema.SUAVE)
+                self.quadro._parent_canvas.yview_moveto(0.0)  # mostra o começo da lista
+                if ao_terminar:
+                    ao_terminar(total)
+        lote()
+
+    def nomes_na_lista(self):
+        return {l["nome"].get().strip().lower() for l in self.linhas}
 
     def mover_linha(self, linha, direcao):
         """Sobe (-1) ou desce (+1) um corte na lista; a ordem da lista é a ordem do vídeo montado"""
@@ -107,6 +170,8 @@ class ListaCortes(ctk.CTkFrame):
 
     def ler_cortes(self):
         """Lê os cortes da tela. Retorna ([(início, fim, nome)], [mensagens de erro])"""
+        if self.pendentes > 0:  # ainda criando as linhas em lote: a lista está incompleta
+            return [], ["As linhas ainda estão sendo criadas. Aguarde alguns segundos e tente de novo."]
         cortes, erros = [], []
         for n, linha in enumerate(self.linhas, start=1):
             if self.vazia(linha):

@@ -1,4 +1,4 @@
-"""Janela "Biblioteca": vídeos baixados, músicas e cortes, com tamanho, abrir e apagar."""
+"""Página "Biblioteca": vídeos baixados, músicas e cortes, com tamanho, abrir e apagar."""
 import os
 import subprocess
 import time
@@ -53,24 +53,21 @@ def estilizar_tabelas():
 
 
 class JanelaBiblioteca:
-    def __init__(self, janela_pai, editar_video):
-        """editar_video(caminho): abre o editor com aquele vídeo"""
+    def __init__(self, pai, editar_video):
+        """pai: área de conteúdo da janela principal; editar_video(caminho): abre o editor com aquele vídeo"""
         self.editar_video = editar_video
-        self.janela = ctk.CTkToplevel(janela_pai, fg_color=tema.FUNDO)
-        self.janela.title("Biblioteca")
-        self.janela.geometry("820x580")
-        self.janela.minsize(640, 460)
-        tema.aplicar_icone(self.janela)
+        self.janela = ctk.CTkFrame(pai, fg_color="transparent")
+        self.raiz = pai.winfo_toplevel()
         estilizar_tabelas()
 
         self.resumo = tema.rotulo(self.janela, "", 13, True)
-        self.resumo.pack(anchor="w", padx=20, pady=(16, 0))
+        self.resumo.pack(anchor="w", padx=4, pady=(0, 0))
         self.abas = ctk.CTkTabview(self.janela, fg_color=tema.CARTAO, corner_radius=14, border_width=1,
                                    border_color=tema.BORDA, segmented_button_fg_color=tema.CAMPO,
                                    segmented_button_selected_color=tema.AZUL[0],
                                    segmented_button_selected_hover_color=tema.AZUL[1],
                                    segmented_button_unselected_color=tema.CAMPO)
-        self.abas.pack(fill=tk.BOTH, expand=True, padx=16, pady=(8, 0))
+        self.abas.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
         self.arvores, self.totais = {}, {}
         for nome in ABAS:
             quadro = self.abas.add(nome)
@@ -93,15 +90,16 @@ class JanelaBiblioteca:
         self.contador = 0
 
         botoes = ctk.CTkFrame(self.janela, fg_color="transparent")
-        botoes.pack(fill=tk.X, padx=16, pady=14)
+        botoes.pack(fill=tk.X, pady=14)
         for texto, cor, comando in (("▶  Abrir", tema.CINZA, self.abrir),
                                     ("📂  Mostrar na pasta", tema.CINZA, self.mostrar_na_pasta),
                                     ("✂  Editar", tema.AZUL, self.editar),
                                     ("🗑  Apagar", tema.VERMELHO, self.apagar),
                                     ("⟳  Atualizar", tema.CINZA, self.atualizar)):
             tema.botao(botoes, texto, cor, comando, altura=38).pack(side=tk.LEFT, padx=(0, 8))
-        self.janela.bind("<F5>", lambda e: self.atualizar())
-        self.janela.bind("<Delete>", lambda e: self.apagar())
+        # Teclas da janela inteira, mas só valem enquanto esta página está na tela
+        self.raiz.bind("<F5>", lambda e: self.atualizar() if self.janela.winfo_ismapped() else None, add="+")
+        self.raiz.bind("<Delete>", lambda e: self.apagar() if self.janela.winfo_ismapped() else None, add="+")
         self.atualizar()
 
     # --- Conteúdo ---
@@ -149,7 +147,7 @@ class JanelaBiblioteca:
     def primeiro(self):
         itens = self.selecionados()
         if not itens:
-            avisos.avisar(self.janela, "Selecione um item na lista.", "aviso")
+            avisos.avisar(self.raiz, "Selecione um item na lista.", "aviso")
         return itens[0] if itens else None
 
     def abrir(self):
@@ -171,14 +169,14 @@ class JanelaBiblioteca:
         if not caminho:
             return
         if not caminho.lower().endswith(EXT_VIDEO):
-            avisos.avisar(self.janela, "Só vídeos podem ser abertos no editor.", "aviso")
+            avisos.avisar(self.raiz, "Só vídeos podem ser abertos no editor.", "aviso")
             return
         self.editar_video(caminho)
 
     def apagar(self):
         itens = self.selecionados()
         if not itens:
-            avisos.avisar(self.janela, "Selecione o que quer apagar.", "aviso")
+            avisos.avisar(self.raiz, "Selecione o que quer apagar.", "aviso")
             return
         # Selecionar uma aula e um corte dentro dela ao mesmo tempo: a pasta já inclui o arquivo
         itens = [c for c in itens if not any(o != c and c.startswith(o + os.sep) for o in itens)]
@@ -186,12 +184,12 @@ class JanelaBiblioteca:
         nomes = "\n".join("• " + os.path.basename(c) for c in itens[:8])
         nomes += f"\n… e mais {len(itens) - 8}" if len(itens) > 8 else ""
         if not messagebox.askyesno("Apagar", f"Mandar {len(itens)} item(ns) ({formatar_tamanho(tamanho)}) para a "
-                                   f"Lixeira?\n\n{nomes}", parent=self.janela):
+                                   f"Lixeira?\n\n{nomes}", parent=self.raiz):
             return
         falhas = [os.path.basename(c) for c in itens if not enviar_para_lixeira(c)]
         if falhas:
-            avisos.avisar(self.janela, f"Não consegui apagar {len(falhas)} item(ns): algum programa está usando?",
+            avisos.avisar(self.raiz, f"Não consegui apagar {len(falhas)} item(ns): algum programa está usando?",
                           "erro", detalhes="Não consegui apagar (algum programa está usando?):\n\n" + "\n".join(falhas))
         else:
-            avisos.avisar(self.janela, f"{len(itens)} item(ns) enviado(s) para a Lixeira", "sucesso")
+            avisos.avisar(self.raiz, f"{len(itens)} item(ns) enviado(s) para a Lixeira", "sucesso")
         self.atualizar()

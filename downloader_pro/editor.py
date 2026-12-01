@@ -1,4 +1,4 @@
-"""Janela do editor: escolher o vídeo, marcar cortes (player), definir o áudio e gerar."""
+"""Página "Editar": escolher o vídeo, marcar cortes (player), definir o áudio e gerar."""
 import os
 import threading
 import tkinter as tk
@@ -8,29 +8,34 @@ import customtkinter as ctk
 
 from . import avisos, cortes, juncao, tema
 from .arquivos import abrir_pasta, nome_livre
-from .config import EXT_VIDEO, PASTA_CORTES, PASTA_SCRIPT, PASTA_VIDEOS
+from .config import EXT_VIDEO, PASTA_CORTES, PASTA_SCRIPT, PASTA_VIDEOS, PASTA_VINHETAS
+from .janela_automatico import JanelaAutomatico
 from .lista_cortes import ListaCortes
 from .painel_audio import PainelAudio
 from .painel_montagem import PainelMontagem
+from .painel_vinhetas import PainelVinhetas
 from .player import PlayerCortes, carregar_vlc
 from .sistema import agendar, encerrar_processo
 from .tempos import formatar_tempo
 
+TRANSICAO_NO_CORTE = 0.5  # segundos de fade entre a vinheta e o corte, quando cada corte ganha a logo
+
 
 class JanelaEditor:
-    def __init__(self, janela_pai, ao_iniciar_processo, video=None):
-        """ao_iniciar_processo(processo): avisa a janela principal do ffmpeg em andamento (para encerrar ao fechar)"""
+    def __init__(self, pai, ao_iniciar_processo, video=None, ao_escolher_video=None):
+        """pai: área de conteúdo da janela principal (a página é um quadro dentro dela).
+        ao_iniciar_processo(processo): avisa a janela principal do ffmpeg em andamento (para encerrar ao fechar).
+        ao_escolher_video(nome): avisa quando o vídeo muda (o menu lateral mostra o nome)."""
         self.ao_iniciar_processo = ao_iniciar_processo
+        self.ao_escolher_video = ao_escolher_video
         self.video_atual = None
         self.player = None
+        self.automatico = None
+        self.vinhetas_lidas = None  # data da pasta Vinhetas/ na última leitura
         self.processo_corte = None
 
-        self.janela = ctk.CTkToplevel(janela_pai, fg_color=tema.FUNDO)
-        self.janela.title("Editar vídeo — cortes e música")
-        self.janela.geometry("1080x830")
-        self.janela.minsize(960, 760)
-        tema.aplicar_icone(self.janela)
-        self.janela.protocol("WM_DELETE_WINDOW", self.fechar)
+        self.janela = ctk.CTkFrame(pai, fg_color="transparent")
+        self.raiz = pai.winfo_toplevel()  # janelas (player, automático) e avisos pertencem à janela principal
         self.criar_widgets()
         if video:
             self.selecionar_video(video)
@@ -64,7 +69,8 @@ class JanelaEditor:
 
         quadro_cortes = tema.cartao(esquerda, "Cortes")
         quadro_cortes.pack(fill=tk.BOTH, expand=True, pady=(12, 0))
-        self.lista = ListaCortes(quadro_cortes, nomes_existentes=self.nomes_gravados, altura=300)
+        self.lista = ListaCortes(quadro_cortes, nomes_existentes=self.nomes_gravados, altura=300,
+                                 ao_automatico=self.abrir_automatico)
         self.lista.pack(fill=tk.BOTH, expand=True, padx=10, pady=(6, 12))
 
         # --- Direita: saída, montagem e áudio ---
@@ -81,8 +87,10 @@ class JanelaEditor:
 
         embaixo = ctk.CTkFrame(self.janela, fg_color="transparent")
         self.btn_corte = tema.botao(embaixo, "GERAR CORTES", tema.AZUL, self.start_corte_thread, altura=50)
+        self.painel_vinhetas = PainelVinhetas(direita)
+        self.painel_vinhetas.pack(fill=tk.X, pady=(12, 0))
         self.painel_montagem = PainelMontagem(
-            direita, ao_mudar=lambda juntar: self.btn_corte.configure(
+            direita, self.painel_vinhetas, ao_mudar=lambda juntar: self.btn_corte.configure(
                 text="GERAR VÍDEO MONTADO" if juntar else "GERAR CORTES"),
             duracoes_da_lista=self.duracoes_da_lista)
         self.painel_montagem.pack(fill=tk.X, pady=(12, 0))
@@ -119,8 +127,19 @@ class JanelaEditor:
         try:
             if not self.janela.winfo_exists():
                 return
+            if not self.janela.winfo_ismapped():  # página escondida: nada a atualizar
+                self.janela.after(1000, self.atualizar_totais)
+                return
             self.painel_montagem.atualizar_total()
             self.painel_audio.atualizar_trilha(self.duracao_alvo())
+            # Vinhetas colocadas na pasta depois de abrir o editor aparecem nos menus (só relê se a pasta mudou)
+            try:
+                mudou = os.path.getmtime(PASTA_VINHETAS)
+            except OSError:
+                mudou = None
+            if mudou != self.vinhetas_lidas:
+                self.vinhetas_lidas = mudou
+                self.painel_vinhetas.atualizar()
             self.janela.after(1000, self.atualizar_totais)
         except tk.TclError:
             pass
@@ -135,6 +154,8 @@ class JanelaEditor:
         self.video_atual = caminho
         self.video_label.configure(text=os.path.basename(caminho), text_color=tema.TEXTO)
         self.btn_assistir.configure(state="normal")
+        if self.ao_escolher_video:
+            self.ao_escolher_video(os.path.splitext(os.path.basename(caminho))[0])
 
     def escolher_video(self):
         caminho = filedialog.askopenfilename(
@@ -144,16 +165,26 @@ class JanelaEditor:
         if caminho:
             self.selecionar_video(os.path.normpath(caminho))
 
+    def abrir_automatico(self):
+        """Abre a janela que cria vários cortes de uma vez (partes iguais ou momentos fortes)"""
+        if not self.video_atual:
+            avisos.avisar(self.raiz, "Escolha um vídeo primeiro para criar os cortes automáticos.", "aviso")
+            return
+        if self.automatico and self.automatico.janela.winfo_exists():
+            self.automatico.janela.focus_force()
+            return
+        self.automatico = JanelaAutomatico(self.raiz, self.video_atual, self.lista)
+
     def abrir_player(self):
         vlc = carregar_vlc()
         if vlc is None:
-            avisos.avisar(self.janela, "VLC não encontrado: instale o VLC de 64 bits para usar o player.", "erro",
+            avisos.avisar(self.raiz, "VLC não encontrado: instale o VLC de 64 bits para usar o player.", "erro",
                           detalhes="Para assistir e marcar os cortes, instale o VLC de 64 bits:\n\n"
                                    "winget install VideoLAN.VLC\n\nou baixe em videolan.org")
             return
         if self.player and self.player.janela.winfo_exists():  # só um player por vez
             self.player.fechar()
-        self.player = PlayerCortes(self.janela, self.video_atual, vlc, self.lista)
+        self.player = PlayerCortes(self.raiz, self.video_atual, vlc, self.lista)
 
     # --- Cortes ---
     def registrar_processo(self, processo):
@@ -179,7 +210,7 @@ class JanelaEditor:
         try:
             audio = self.painel_audio.opcoes()
         except ValueError as e:
-            avisos.avisar(self.janela, str(e), "aviso")
+            avisos.avisar(self.raiz, str(e), "aviso")
             return
         opcoes = dict(limitar_whatsapp=self.whatsapp_var.get(), equilibrar_volume=self.volume_var.get(),
                       usar_gpu=self.gpu_var.get(), **audio)
@@ -188,26 +219,29 @@ class JanelaEditor:
         if montagem and montagem["fonte"] == "prontos":  # junta cortes que já existem (não usa o vídeo nem a lista)
             vinhetas = bool(montagem["abertura"]) + bool(montagem["encerramento"])
             if not montagem["arquivos"] or len(montagem["arquivos"]) + vinhetas < 2:
-                avisos.avisar(self.janela, "Escolha pelo menos 2 cortes para juntar (botão \"+ Escolher cortes…\"), "
+                avisos.avisar(self.raiz, "Escolha pelo menos 2 cortes para juntar (botão \"+ Escolher cortes…\"), "
                               "ou 1 corte com uma vinheta.", "aviso")
                 return
             threading.Thread(target=self.montar_prontos, args=(opcoes, montagem), daemon=True).start()
             return
 
         if not self.video_atual:
-            avisos.avisar(self.janela, "Escolha um vídeo primeiro (ou use a montagem com cortes já gerados).", "aviso")
+            avisos.avisar(self.raiz, "Escolha um vídeo primeiro (ou use a montagem com cortes já gerados).", "aviso")
             return
         lista, erros = self.lista.ler_cortes()
         if erros:
-            avisos.avisar(self.janela, "Corrija os cortes:\n" + "\n".join(erros), "aviso", segundos=9)
+            avisos.avisar(self.raiz, "Corrija os cortes:\n" + "\n".join(erros), "aviso", segundos=9)
             return
         if not lista:
-            avisos.avisar(self.janela, "Preencha pelo menos um corte (início e fim), ex: 15:05 e 16:20", "aviso")
+            avisos.avisar(self.raiz, "Preencha pelo menos um corte (início e fim), ex: 15:05 e 16:20", "aviso")
             return
         if montagem and (len(lista) > 1 or montagem["abertura"] or montagem["encerramento"]):
             alvo, argumentos = self.fazer_montagem, (lista, opcoes, montagem)
         else:  # com um corte só, "juntar" não muda nada: sai como corte comum
-            alvo, argumentos = self.fazer_cortes, (lista, opcoes)
+            vinhetas = self.painel_vinhetas.opcoes()
+            if not (vinhetas["em_cada_corte"] and (vinhetas["abertura"] or vinhetas["encerramento"])):
+                vinhetas = None  # sem vinheta em cada corte: gera os cortes puros, como sempre
+            alvo, argumentos = self.fazer_cortes, (lista, opcoes, vinhetas)
         threading.Thread(target=alvo, args=argumentos, daemon=True).start()
 
     @staticmethod
@@ -246,11 +280,11 @@ class JanelaEditor:
                 **{**opcoes, **extra})
             self.com_plano_b(gerar, opcoes["usar_gpu"])
             self.terminar(f"✓ {nome} gerado em Cortes\\{os.path.basename(pasta)}")
-            self.na_tela(avisos.avisar, self.janela, f"{nome} pronto ✓", "sucesso", segundos=6)
+            self.na_tela(avisos.avisar, self.raiz, f"{nome} pronto ✓", "sucesso", segundos=6)
             self.na_tela(abrir_pasta, pasta)
         except Exception as e:
             self.terminar("Erro ao montar o vídeo", erro=True)
-            self.na_tela(avisos.avisar, self.janela, "Não consegui montar o vídeo", "erro", detalhes=str(e))
+            self.na_tela(avisos.avisar, self.raiz, "Não consegui montar o vídeo", "erro", detalhes=str(e))
 
     def fazer_montagem(self, lista, opcoes, montagem):
         """Junta os cortes da lista (tempos do vídeo atual), na ordem dela, num vídeo só"""
@@ -264,11 +298,13 @@ class JanelaEditor:
         try:
             trechos = juncao.trechos_de_arquivos(montagem["arquivos"])
         except RuntimeError as e:
-            self.na_tela(avisos.avisar, self.janela, str(e).split("\n")[0], "erro", detalhes=str(e))
+            self.na_tela(avisos.avisar, self.raiz, str(e).split("\n")[0], "erro", detalhes=str(e))
             return
         self.executar_montagem(trechos, pasta, opcoes, montagem)
 
-    def fazer_cortes(self, lista, opcoes):
+    def fazer_cortes(self, lista, opcoes, vinhetas=None):
+        """Gera um arquivo para cada corte da lista. Com 'vinhetas' (dict do PainelVinhetas), cada corte ganha a
+        abertura no começo e o encerramento no fim (a logo do grupo, por exemplo)."""
         video, pasta = self.video_atual, self.pasta_da_aula()
         self.na_tela(self.btn_corte.configure, state="disabled")
         gerados, usados = [], set()
@@ -282,29 +318,42 @@ class JanelaEditor:
                 usados.add(final.lower())
 
                 caminho = os.path.join(pasta, final + ".mp4")
-                gerar = lambda **extra: cortes.gerar_corte(
-                    video, inicio, fim, caminho, ao_iniciar=self.registrar_processo,
-                    ao_progresso=lambda f, i=i, final=final: self.mostrar_andamento(
-                        f"Corte {i + 1} de {len(lista)} — {final} ({f * 100:.0f}%)", (i + f) / len(lista)),
-                    **{**opcoes, **extra})
+                andamento = lambda f, i=i, final=final: self.mostrar_andamento(
+                    f"Corte {i + 1} de {len(lista)} — {final} ({f * 100:.0f}%)", (i + f) / len(lista))
+                if vinhetas:
+                    gerar = lambda **extra: juncao.juntar_cortes(
+                        [(video, inicio, fim)], caminho, TRANSICAO_NO_CORTE, ao_iniciar=self.registrar_processo,
+                        abertura=vinhetas["abertura"], encerramento=vinhetas["encerramento"],
+                        duracao_imagem=vinhetas["duracao_imagem"], ao_progresso=andamento, **{**opcoes, **extra})
+                else:
+                    gerar = lambda **extra: cortes.gerar_corte(
+                        video, inicio, fim, caminho, ao_iniciar=self.registrar_processo, ao_progresso=andamento,
+                        **{**opcoes, **extra})
                 self.com_plano_b(gerar, opcoes["usar_gpu"])
                 gerados.append(final)
-                self.na_tela(avisos.avisar, self.janela, f"{final} pronto ✓", "sucesso", segundos=2.5)
+                self.na_tela(avisos.avisar, self.raiz, f"{final} pronto ✓", "sucesso", segundos=2.5)
 
             self.terminar(f"✓ {len(gerados)} corte(s) gerado(s) em Cortes\\{os.path.basename(pasta)}")
-            self.na_tela(avisos.avisar, self.janela, f"{len(gerados)} corte(s) gerado(s)", "sucesso", segundos=6)
+            self.na_tela(avisos.avisar, self.raiz, f"{len(gerados)} corte(s) gerado(s)", "sucesso", segundos=6)
             self.na_tela(abrir_pasta, pasta)
         except Exception as e:
             self.terminar(f"Erro no corte {len(gerados) + 1} — {len(gerados)} gerado(s) antes do erro", erro=True)
-            self.na_tela(avisos.avisar, self.janela, f"Erro no corte {len(gerados) + 1} ({len(gerados)} gerado(s) "
+            self.na_tela(avisos.avisar, self.raiz, f"Erro no corte {len(gerados) + 1} ({len(gerados)} gerado(s) "
                          "antes do erro)", "erro", detalhes=str(e))
 
-    def fechar(self):
-        if self.processo_corte and self.processo_corte.poll() is None:
+    def gerando(self):
+        return bool(self.processo_corte and self.processo_corte.poll() is None)
+
+    def encerrar(self):
+        """Chamado ao fechar o programa: confirma se há cortes sendo gerados e fecha o player e os cortes
+        automáticos. Retorna False se o usuário desistiu de fechar."""
+        if self.gerando():
             if not messagebox.askyesno("Cortes em andamento",
-                                       "Ainda há cortes sendo gerados. Fechar e cancelar?", parent=self.janela):
-                return
+                                       "Ainda há cortes sendo gerados. Fechar e cancelar?", parent=self.raiz):
+                return False
             encerrar_processo(self.processo_corte)
         if self.player and self.player.janela.winfo_exists():
             self.player.fechar()
-        self.janela.destroy()
+        if self.automatico and self.automatico.janela.winfo_exists():
+            self.automatico.fechar()
+        return True

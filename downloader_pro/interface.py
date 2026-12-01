@@ -1,176 +1,138 @@
-"""Janela principal: baixar vídeo ou música e abrir o editor e a biblioteca."""
+"""Janela principal: menu lateral (Baixar, Editar, Biblioteca) e a página escolhida ao lado."""
 import os
-import re
-import threading
 import tkinter as tk
 
 import customtkinter as ctk
 
-from . import avisos, cookies, tema, ytdlp
-from .arquivos import limpar_temporarios
+from . import avisos, tema
 from .biblioteca import JanelaBiblioteca
-from .config import PASTA_MUSICAS, PASTA_VIDEOS
 from .editor import JanelaEditor
+from .pagina_baixar import PaginaBaixar
 from .sistema import agendar, encerrar_processo
+
+# nome interno -> (texto do botão, atalho)
+MENU = {"baixar": ("⬇   Baixar", "1"), "editor": ("✂   Editar", "2"), "biblioteca": ("📚   Biblioteca", "3")}
 
 
 class JanelaPrincipal:
     def __init__(self, root):
         self.root = root
         self.root.title("Downloader Pro")
-        self.root.geometry("600x500")
-        self.root.minsize(520, 480)
+        self.root.geometry("1240x860")
+        self.root.minsize(1120, 740)
         self.root.configure(fg_color=tema.FUNDO)
         tema.aplicar_icone(self.root)
-        self.editor = None
-        self.biblioteca = None
-        self.video_pendente = None  # último vídeo baixado, que o editor usa na próxima vez que for aberto
+        self.paginas = {}       # nome -> página já criada (editor e biblioteca só nascem na 1ª visita)
+        self.pagina_atual = None
+        self.botoes = {}
+        self.video_pendente = None  # vídeo baixado/escolhido antes de o editor existir
+        self.nome_do_video = ""
         self.processos = {}  # processos externos em andamento ("download", "corte"), para encerrar ao fechar
         self.root.protocol("WM_DELETE_WINDOW", self.ao_fechar)
-        self.criar_widgets()
+        self.criar_menu()
+        self.conteudo = ctk.CTkFrame(self.root, fg_color="transparent")
+        self.conteudo.grid(row=0, column=1, sticky="nsew")
+        self.root.columnconfigure(1, weight=1)
+        self.root.rowconfigure(0, weight=1)
+        for nome, (_, atalho) in MENU.items():
+            self.root.bind(f"<Control-Key-{atalho}>", lambda e, n=nome: self.ir_para(n))
+        self.ir_para("baixar")
 
-    def criar_widgets(self):
-        root = self.root
-        tema.rotulo(root, "Downloader Pro", 28, True).pack(anchor="w", padx=24, pady=(20, 0))
-        tema.rotulo(root, "Baixe vídeos e músicas do YouTube e gere cortes prontos para o WhatsApp.", 12,
-                    suave=True).pack(anchor="w", padx=24)
+    # --- Menu lateral ---
+    def criar_menu(self):
+        lateral = ctk.CTkFrame(self.root, fg_color=tema.CARTAO, corner_radius=0, width=210)
+        lateral.grid(row=0, column=0, sticky="ns")
+        lateral.grid_propagate(False)
+        lateral.pack_propagate(False)
+        tema.rotulo(lateral, "Downloader", 20, True).pack(anchor="w", padx=22, pady=(26, 0))
+        tema.rotulo(lateral, "Pro", 20, True).pack(anchor="w", padx=22)
+        ctk.CTkFrame(lateral, height=1, fg_color=tema.BORDA).pack(fill=tk.X, padx=18, pady=(18, 14))
+        for nome, (texto, atalho) in MENU.items():
+            botao = ctk.CTkButton(lateral, text=texto, anchor="w", height=46, corner_radius=10, fg_color="transparent",
+                                  hover_color=tema.CINZA[0], text_color=tema.SUAVE, font=tema.fonte(14, True),
+                                  command=lambda n=nome: self.ir_para(n))
+            botao.pack(fill=tk.X, padx=12, pady=2)
+            self.botoes[nome] = botao
+        # Embaixo: o vídeo aberto no editor e as teclas de atalho
+        tema.rotulo(lateral, "Ctrl+1 · Ctrl+2 · Ctrl+3 trocam de página", 10, suave=True, wraplength=170,
+                    justify="left").pack(side=tk.BOTTOM, anchor="w", padx=22, pady=(0, 18))
+        self.video_menu = tema.rotulo(lateral, "Nenhum vídeo aberto", 11, suave=True, wraplength=170, justify="left")
+        self.video_menu.pack(side=tk.BOTTOM, anchor="w", padx=22, pady=(0, 10))
+        tema.rotulo(lateral, "VÍDEO NO EDITOR", 10, True, suave=True).pack(side=tk.BOTTOM, anchor="w", padx=22)
 
-        quadro = tema.cartao(root, "Download")
-        quadro.pack(fill=tk.X, padx=24, pady=(16, 0))
-        self.url_entry = tema.campo(quadro, height=44, placeholder_text="Cole o link do YouTube aqui…")
-        self.url_entry.pack(fill=tk.X, padx=16, pady=(10, 0))
+    def criar_pagina(self, nome):
+        if nome == "baixar":
+            return PaginaBaixar(self.conteudo, self)
+        if nome == "editor":
+            editor = JanelaEditor(self.conteudo, lambda p: self.processos.__setitem__("corte", p),
+                                  ao_escolher_video=self.video_escolhido)
+            if self.video_pendente:
+                editor.selecionar_video(self.video_pendente)
+                self.video_pendente = None
+            return editor
+        return JanelaBiblioteca(self.conteudo, self.editar_video)
 
-        botoes = ctk.CTkFrame(quadro, fg_color="transparent")
-        botoes.pack(fill=tk.X, padx=16, pady=(12, 0))
-        self.btn_download = tema.botao(botoes, "⬇  Baixar vídeo", tema.VERMELHO, self.start_download_thread, altura=46)
-        self.btn_download.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self.btn_audio = tema.botao(botoes, "♪  Só áudio (MP3)", tema.ROXO,
-                                    lambda: self.start_download_thread(somente_audio=True), altura=46)
-        self.btn_audio.pack(side=tk.LEFT, padx=(8, 0))
-
-        self.progress_label = tema.rotulo(quadro, "Aguardando link…", 12, suave=True)
-        self.progress_label.pack(anchor="w", padx=16, pady=(14, 0))
-        self.progress_bar = tema.barra_progresso(quadro, tema.VERMELHO)
-        self.progress_bar.pack(fill=tk.X, padx=16, pady=(6, 0))
-        texto, cor = cookies.texto_status()
-        self.status_label = tema.rotulo(quadro, texto, 11, suave=True, wraplength=500, justify="left")
-        self.status_label.configure(text_color=tema.AMARELO if cor != "gray" else tema.SUAVE)
-        self.status_label.pack(anchor="w", padx=16, pady=(6, 14))
-
-        edicao = ctk.CTkFrame(root, fg_color="transparent")
-        edicao.pack(fill=tk.X, padx=24, pady=(16, 0))
-        tema.botao(edicao, "✂  Editar vídeo", tema.AZUL, self.abrir_editor, altura=52).pack(
-            side=tk.LEFT, fill=tk.X, expand=True)
-        tema.botao(edicao, "📚  Biblioteca", tema.CINZA, self.abrir_biblioteca, altura=52).pack(
-            side=tk.LEFT, padx=(8, 0))
-        tema.rotulo(root, "O editor abre com o último vídeo baixado (ou escolha outro dentro dele).", 11,
-                    suave=True).pack(pady=(8, 0))
+    def ir_para(self, nome):
+        """Mostra a página (criando-a na primeira vez) e destaca o botão dela no menu"""
+        if nome not in self.paginas:
+            self.paginas[nome] = self.criar_pagina(nome)
+        if self.pagina_atual:
+            self.paginas[self.pagina_atual].janela.pack_forget()
+        self.pagina_atual = nome
+        margem = 18 if nome == "biblioteca" else 0
+        self.paginas[nome].janela.pack(fill=tk.BOTH, expand=True, padx=margem, pady=(margem, 0))
+        for n, botao in self.botoes.items():
+            ativo = n == nome
+            botao.configure(fg_color=tema.AZUL[0] if ativo else "transparent",
+                            text_color=tema.TEXTO if ativo else tema.SUAVE)
+        if nome == "biblioteca":
+            self.paginas[nome].atualizar()
+        avisos.reposicionar(self.root)  # páginas novas nascem por cima dos avisos: traz os avisos de volta
 
     def na_tela(self, funcao, *args, **kwargs):
         agendar(self.root, funcao, *args, **kwargs)
 
     def ao_fechar(self):
+        editor = self.paginas.get("editor")
+        if editor and not editor.encerrar():
+            return
         for processo in self.processos.values():
             encerrar_processo(processo)
         self.root.destroy()
 
-    # --- Editor e biblioteca ---
-    def abrir_editor(self):
-        """Abre o editor (ou traz o que já está aberto para a frente).
+    # --- Vídeo e música que chegam de outras páginas ---
+    def video_escolhido(self, nome):
+        self.nome_do_video = nome
+        self.video_menu.configure(text=nome, text_color=tema.TEXTO)
 
-        Se um vídeo acabou de ser baixado, o editor já abre com ele; fora isso, o vídeo
-        é escolhido dentro do editor.
-        """
-        if not (self.editor and self.editor.janela.winfo_exists()):
-            self.editor = JanelaEditor(self.root, lambda p: self.processos.__setitem__("corte", p))
-        if self.video_pendente:
-            self.editor.selecionar_video(self.video_pendente)
-            self.video_pendente = None
-        tema.trazer_para_frente(self.editor.janela)
+    def video_baixado(self, caminho):
+        """Um vídeo acabou de ser baixado: já fica carregado no editor (sem trocar de página)"""
+        self.carregar_no_editor(caminho)
+        self.atualizar_biblioteca()
 
-    def abrir_biblioteca(self):
-        """Abre a biblioteca (ou traz a que já está aberta para a frente)"""
-        if not (self.biblioteca and self.biblioteca.janela.winfo_exists()):
-            self.biblioteca = JanelaBiblioteca(self.root, self.editar_video)
-        self.biblioteca.atualizar()
-        tema.trazer_para_frente(self.biblioteca.janela)
+    def carregar_no_editor(self, caminho):
+        editor = self.paginas.get("editor")
+        if editor:
+            editor.selecionar_video(caminho)
+        else:
+            self.video_pendente = caminho
+            self.video_escolhido(os.path.splitext(os.path.basename(caminho))[0])
+
+    def editar_ultimo_baixado(self):
+        self.ir_para("editor")
 
     def editar_video(self, caminho):
         """Abre o editor com um vídeo específico (usado pela biblioteca)"""
-        self.video_pendente = caminho
-        self.abrir_editor()
+        self.carregar_no_editor(caminho)
+        self.ir_para("editor")
 
     def atualizar_biblioteca(self):
-        if self.biblioteca and self.biblioteca.janela.winfo_exists():
-            self.biblioteca.atualizar()
+        biblioteca = self.paginas.get("biblioteca")
+        if biblioteca:
+            biblioteca.atualizar()
 
     def musica_baixada(self, caminho):
-        self.progress_label.configure(text="Música pronta! Adicione-a em \"Áudio do corte\" no editor.")
-        if self.editor and self.editor.janela.winfo_exists():
-            self.editor.painel_audio.atualizar_musicas(caminho)
+        editor = self.paginas.get("editor")
+        if editor:
+            editor.painel_audio.atualizar_musicas(caminho)
         self.atualizar_biblioteca()
-
-    # --- Download ---
-    def start_download_thread(self, somente_audio=False):
-        threading.Thread(target=self.download, args=(somente_audio,), daemon=True).start()
-
-    def mostrar_progresso(self, percent, somente_audio):
-        if percent >= 100:
-            texto = "Convertendo para MP3…" if somente_audio else "Mesclando áudio e vídeo (quase pronto)…"
-        else:
-            texto = f"Baixando: {percent}%"
-        self.na_tela(self.progress_bar.set, percent / 100)
-        self.na_tela(self.progress_label.configure, text=texto)
-
-    def download(self, somente_audio=False):
-        url = self.url_entry.get().strip()
-        if not url:
-            self.na_tela(avisos.avisar, self.root, "Cole o link do vídeo primeiro.", "aviso")
-            return
-
-        self.na_tela(self.btn_download.configure, state="disabled")
-        self.na_tela(self.btn_audio.configure, state="disabled")
-        os.makedirs(PASTA_MUSICAS if somente_audio else PASTA_VIDEOS, exist_ok=True)
-        arquivo_cookies = cookies.achar_cookies()
-        baixar = lambda paralelos: ytdlp.baixar(
-            url, paralelos, arquivo_cookies, somente_audio,
-            ao_progresso=lambda p: self.mostrar_progresso(p, somente_audio),
-            ao_iniciar=lambda p: self.processos.__setitem__("download", p))
-
-        try:
-            # Se o vídeo já foi baixado antes, o yt-dlp reaproveita o arquivo
-            caminho, erro, alertas = baixar(8)
-            if erro and "not a bot" not in erro and "live event" not in erro:
-                # Pedaços quebrados no YouTube travam o download em paralelo; um por vez, o
-                # yt-dlp pula esses pedaços. Continua de onde parou, sem baixar tudo de novo.
-                self.na_tela(self.progress_label.configure, text="Tentando de novo em modo seguro (mais lento)…")
-                caminho, erro, alertas = baixar(1)
-            if erro:
-                raise RuntimeError(erro)
-            limpar_temporarios(caminho)
-            self.na_tela(self.status_label.configure, text="Concluído com sucesso!", text_color=tema.VERDE_TEXTO)
-            if any("no longer valid" in alerta for alerta in alertas):
-                self.na_tela(self.status_label.configure, text_color=tema.AMARELO,
-                             text="Baixou, mas seus cookies não valem mais — exporte de novo antes que o YouTube bloqueie")
-                self.na_tela(avisos.avisar, self.root, "Seus cookies do YouTube não valem mais: exporte de novo "
-                             "antes que o YouTube bloqueie.", "aviso", segundos=10)
-            titulo = os.path.splitext(os.path.basename(caminho))[0]
-            if somente_audio:
-                self.na_tela(self.musica_baixada, caminho)
-                self.na_tela(avisos.avisar, self.root, f"Música baixada: {titulo}", "sucesso")
-            else:
-                self.video_pendente = caminho
-                self.na_tela(self.progress_label.configure, text="Pronto! Clique em Editar vídeo para cortar.")
-                self.na_tela(avisos.avisar, self.root, f"Vídeo baixado: {titulo}", "sucesso", segundos=6)
-                self.na_tela(self.atualizar_biblioteca)
-        except Exception as e:
-            erro = re.sub(r'\x1b\[[0-9;]*m', '', str(e))
-            dica = ytdlp.dica_do_erro(erro, bool(arquivo_cookies))
-            # O aviso mostra só a primeira linha da dica; o texto completo (erro + dica + passos) fica em "Detalhes"
-            self.na_tela(avisos.avisar, self.root, dica.split("\n")[0], "erro",
-                         detalhes=f"Ocorreu um problema: {erro}\n\n{dica}")
-            self.na_tela(self.status_label.configure, text="Erro no processo", text_color=tema.VERMELHO_TEXTO)
-        finally:
-            self.na_tela(self.btn_download.configure, state="normal")
-            self.na_tela(self.btn_audio.configure, state="normal")
-            self.na_tela(self.progress_bar.set, 0)
