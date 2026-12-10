@@ -6,7 +6,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from . import avisos, cortes, juncao, lote, tema
+from . import avisos, cortes, juncao, lote, tema, trilha
 from .arquivos import abrir_pasta, nome_livre
 from .config import EXT_VIDEO, PASTA_CORTES, PASTA_SCRIPT, PASTA_VIDEOS, PASTA_VINHETAS
 from .janela_automatico import JanelaAutomatico
@@ -236,7 +236,7 @@ class JanelaEditor:
             vinhetas = self.painel_vinhetas.opcoes()
             if not (vinhetas["em_cada_corte"] and (vinhetas["abertura"] or vinhetas["encerramento"])):
                 vinhetas = None  # sem vinheta em cada corte: gera os cortes puros, como sempre
-            alvo, argumentos = self.fazer_cortes, (lista, opcoes, vinhetas)
+            alvo, argumentos = self.fazer_cortes, (lista, opcoes, vinhetas, self.painel_audio.continuar_entre_cortes())
         threading.Thread(target=alvo, args=argumentos, daemon=True).start()
 
     @staticmethod
@@ -297,21 +297,43 @@ class JanelaEditor:
             return
         self.executar_montagem(trechos, pasta, opcoes, montagem)
 
-    def fazer_cortes(self, lista, opcoes, vinhetas=None):
+    @staticmethod
+    def duracoes_de_saida(lista, vinhetas):
+        """Duração (s) final de cada corte da lista: o trecho mais a abertura e o encerramento, se houver"""
+        def duracao_vinheta(chave):
+            if not (vinhetas and vinhetas[chave]):
+                return []
+            _, inicio, fim = juncao.trecho_de_vinheta(vinhetas[chave], vinhetas["duracao_imagem"])
+            return [fim - inicio]
+        antes, depois = duracao_vinheta("abertura"), duracao_vinheta("encerramento")
+        return [juncao.duracao_da_montagem(antes + [fim - inicio] + depois, TRANSICAO_NO_CORTE)
+                for inicio, fim, _ in lista]
+
+    def fazer_cortes(self, lista, opcoes, vinhetas=None, continuar_playlist=False):
         """Gera um arquivo para cada corte da lista, vários ao mesmo tempo, pulando os que já estão prontos.
         Com 'vinhetas' (dict do PainelVinhetas), cada corte ganha a abertura no começo e o encerramento no fim."""
         video, pasta = self.video_atual, self.pasta_da_aula()
         self.na_tela(self.btn_corte.configure, state="disabled")
         registro, retomar = lote.Manifesto(pasta), self.painel_saida.retomar.get()
+        fatias = [(None, 0)] * len(lista)
+        if continuar_playlist:  # cada corte pega o pedaço seguinte da playlist
+            try:
+                fatias = trilha.fatias_por_corte(opcoes["musica"], self.duracoes_de_saida(lista, vinhetas),
+                                                 opcoes.get("inicio_musica", 0))
+            except RuntimeError as erro:
+                self.terminar("Erro na playlist de músicas", erro=True)
+                self.na_tela(avisos.avisar, self.raiz, str(erro).split("\n")[0], "erro", detalhes=str(erro))
+                return
         tarefas, usados = [], set()
-        for inicio, fim, nome in lista:
+        for (inicio, fim, nome), (musicas, comeco) in zip(lista, fatias):
             nome = nome or f"corte {formatar_tempo(inicio)} a {formatar_tempo(fim)}"
             final, n = nome, 2  # dois cortes com o mesmo nome na lista: numera o segundo
             while final.lower() in usados:
                 final, n = f"{nome} ({n})", n + 1
             usados.add(final.lower())
+            do_corte = {**opcoes, "musica": musicas, "inicio_musica": comeco} if musicas else opcoes
             tarefas.append({"inicio": inicio, "fim": fim, "nome": final, "caminho": os.path.join(pasta, final + ".mp4"),
-                            "assinatura": lote.assinatura(video, inicio, fim, opcoes, vinhetas)})
+                            "opcoes": do_corte, "assinatura": lote.assinatura(video, inicio, fim, do_corte, vinhetas)})
 
         def trabalhar(i, t, ao_fracao):
             if retomar and registro.pronto(t["caminho"], t["assinatura"]):
@@ -322,11 +344,11 @@ class JanelaEditor:
                 gerar = lambda **extra: juncao.juntar_cortes(
                     [(video, t["inicio"], t["fim"])], t["caminho"], TRANSICAO_NO_CORTE, ao_iniciar=iniciar,
                     abertura=vinhetas["abertura"], encerramento=vinhetas["encerramento"],
-                    duracao_imagem=vinhetas["duracao_imagem"], ao_progresso=ao_fracao, **{**opcoes, **extra})
+                    duracao_imagem=vinhetas["duracao_imagem"], ao_progresso=ao_fracao, **{**t["opcoes"], **extra})
             else:
                 gerar = lambda **extra: cortes.gerar_corte(
                     video, t["inicio"], t["fim"], t["caminho"], ao_iniciar=iniciar, ao_progresso=ao_fracao,
-                    **{**opcoes, **extra})
+                    **{**t["opcoes"], **extra})
             self.com_plano_b(gerar, opcoes["usar_gpu"])
             registro.concluir(t["caminho"], t["assinatura"])
             self.na_tela(avisos.avisar, self.raiz, f"{t['nome']} pronto ✓", "sucesso", segundos=2.5)

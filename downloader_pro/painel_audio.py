@@ -63,7 +63,18 @@ class PainelAudio(ctk.CTkFrame):
                                     button_hover_color=tema.TEXTO)
         self.volume.set(30)
         self.volume.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10)
+        self.continuar = tk.BooleanVar(value=True)
+        self.chave_continuar = tema.chave(self.opcoes_musica, "Continuar a playlist de um corte para o outro",
+                                          self.continuar)
+        self.chave_continuar.pack(anchor="w", pady=(10, 0))
+        tema.rotulo(self.opcoes_musica, "Ao gerar vários cortes, o corte 1 usa o começo da playlist, o 2 continua de "
+                    "onde o 1 parou, e assim por diante (recomeça quando acaba).", 11, suave=True, wraplength=300,
+                    justify="left").pack(anchor="w", pady=(2, 0))
         self.atualizar_opcoes()
+
+    def continuar_entre_cortes(self):
+        """True se cada corte deve pegar o pedaço seguinte da playlist (em vez de todos começarem da 1ª música)"""
+        return self.modo.get() != "original" and bool(self.lista.arquivos) and self.continuar.get()
 
     def mostrar_volume(self, valor):
         self.volume_label.configure(text=f"{int(round(valor))}%")
@@ -140,7 +151,7 @@ class PainelAudio(ctk.CTkFrame):
             self.mostrar_volume(self.volumes[modo])
         self.modo_anterior = modo
         estado = "normal" if modo != "original" else "disabled"
-        for widget in (self.btn_adicionar, self.inicio, self.volume):
+        for widget in (self.btn_adicionar, self.inicio, self.volume, self.chave_continuar):
             widget.configure(state=estado)
 
     def opcoes(self):

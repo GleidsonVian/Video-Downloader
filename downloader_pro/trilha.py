@@ -1,7 +1,7 @@
 """Trilha de música de fundo: várias músicas em sequência, com transição suave e repetição (sem interface)."""
 import os
 
-from .midia import info_midia
+from .midia import duracao_arquivo, info_midia
 from .tempos import tempo_curto
 
 FADE_MUSICA = 2.0  # segundos de transição entre uma música e a próxima
@@ -12,6 +12,33 @@ def como_lista(musica):
     if not musica:
         return []
     return [musica] if isinstance(musica, str) else list(musica)
+
+
+def fatias_por_corte(musicas, duracoes, inicio=0.0):
+    """Divide a playlist entre os cortes, como se ela tocasse sem parar de um corte para o outro.
+
+    'duracoes' são os tempos (s) de cada corte, na ordem. O corte 1 usa o começo da playlist, o corte 2 continua de
+    onde o 1 parou, e assim por diante; quando a playlist acaba ela recomeça. 'inicio' é o ponto da 1ª música onde
+    começa. Retorna, para cada corte, (lista de músicas começando pela que toca primeiro, início nela em segundos).
+    """
+    validar(musicas)
+    tamanhos = [duracao_arquivo(m) for m in musicas]
+    if any(t <= 0 for t in tamanhos):
+        raise RuntimeError("Não consegui ler a duração de uma das músicas.")
+    total, posicao, fatias = sum(tamanhos), float(inicio), []
+    for duracao in duracoes:
+        posicao %= total
+        indice, comeco = 0, posicao
+        while comeco >= tamanhos[indice]:
+            comeco -= tamanhos[indice]
+            indice += 1
+        if tamanhos[indice] - comeco <= 3:  # sobrou quase nada desta música: o corte já começa na próxima
+            posicao += tamanhos[indice] - comeco
+            posicao %= total
+            indice, comeco = (indice + 1) % len(musicas), 0.0
+        fatias.append((musicas[indice:] + musicas[:indice], round(comeco, 2)))
+        posicao += duracao
+    return fatias
 
 
 def validar(musicas):
