@@ -10,6 +10,7 @@ Programa com interface gráfica para baixar vídeos do YouTube (até 1080p) e ge
 - **Playlist contínua entre os cortes**: ao gerar vários cortes com várias músicas, o corte 1 usa o começo da playlist, o 2 continua de onde o 1 parou, e assim por diante (recomeça na 1ª música quando acaba). Dá para desligar em *Áudio do corte*
 - **Montagem**: junta os cortes num vídeo só, na ordem que você escolher (▲ ▼), com transição (corte seco ou fade) e a música por cima. Pode juntar os tempos da lista **ou cortes que você já gerou** (arquivos prontos, mesmo de aulas diferentes). Aceita **vinheta de abertura e de encerramento** (imagem ou vídeo, como o logo do grupo)
 - **Cortes automáticos**: o botão *✨ Cortes automáticos…* cria a lista sozinho, dividindo o vídeo em **partes iguais** (30 s a 10 min) ou escolhendo os **momentos mais fortes** do áudio (palmas, berimbau, a roda esquentando). Você confere a lista antes de gerar
+- **Atualizar o yt-dlp pelo programa**: na página Baixar, a linha de baixo mostra a versão do yt-dlp e avisa quando há uma nova. O botão **Atualizar** baixa a versão oficial do GitHub (conferindo o hash SHA-256) para a pasta `Atualizações/`, sem recompilar o .exe. Para voltar à versão original, apague essa pasta
 - **Dividir para o WhatsApp**: em *Cortes automáticos → Dividir (WhatsApp)* o vídeo é cortado em partes do tamanho que você escolher (padrão 180 MB), sem recodificar: rápido e sem perder qualidade. Deixe em *Automático* ou escolha a quantidade de partes
 - **Lote rápido e à prova de queda**: gera até 4 cortes ao mesmo tempo e, se o lote parar no meio (erro, queda de energia), é só clicar em Gerar de novo: os cortes já prontos com as mesmas opções são pulados e só faltam os restantes. Mudou a música ou a logo? Os cortes são refeitos
 - **Logo em cada corte** (opcional): ligue *Colocar em cada corte gerado* no card de vinhetas e todo corte ganha a abertura no início e o encerramento no fim
@@ -111,6 +112,7 @@ downloader_pro/
   automatico.py            partes iguais e momentos fortes (análise de áudio)
   janela_automatico.py     janela dos cortes automáticos
   divisao.py               divide um vídeo em partes por tamanho (sem recodificar)
+  atualizador.py           atualiza o yt-dlp sem recompilar (Atualizações/yt-dlp.zip)
   lote.py                  cortes em paralelo e retomada do lote (.progresso.json)
   painel_saida.py          card de saída (WhatsApp, volume, placa, paralelos, retomar)
   painel_vinhetas.py       abertura/encerramento (montagem e cada corte)

@@ -2,9 +2,9 @@
 import os
 import re
 import subprocess
-import sys
 
-from .config import EXECUTAVEL, PASSOS_COOKIES, PASTA_MUSICAS, PASTA_SCRIPT, PASTA_VIDEOS
+from . import atualizador
+from .config import PASSOS_COOKIES, PASTA_MUSICAS, PASTA_SCRIPT, PASTA_VIDEOS
 from .cookies import firefox_instalado
 
 SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -35,10 +35,8 @@ def baixar(url, paralelos, arquivo_cookies, somente_audio=False, ao_progresso=No
     ao_progresso(percentual) é chamado enquanto baixa; ao_iniciar(processo) recebe o processo
     (e None quando termina), para quem chama poder cancelá-lo.
     """
-    # No .exe não há Python separado: o próprio .exe roda o yt-dlp (veja main.py)
-    rodar = [sys.executable, "--ytdlp"] if EXECUTAVEL else [sys.executable, "-m", "yt_dlp"]
     comando = [
-        *rodar, "--newline", "--no-colors", "--progress",
+        *atualizador.comando_base(), "--newline", "--no-colors", "--progress",
         *(FORMATO_AUDIO if somente_audio else FORMATO_VIDEO),
         # Vídeos que foram lives vêm em centenas de pedaços: baixa vários de cada vez
         "--concurrent-fragments", str(paralelos),
@@ -57,7 +55,7 @@ def baixar(url, paralelos, arquivo_cookies, somente_audio=False, ao_progresso=No
 
     processo = subprocess.Popen(
         comando, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-        errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, creationflags=SEM_JANELA)
+        errors="replace", env=atualizador.ambiente(), creationflags=SEM_JANELA)
     if ao_iniciar:
         ao_iniciar(processo)
     caminho, erros, avisos = None, [], []
@@ -94,11 +92,15 @@ def dica_do_erro(erro, tem_cookies):
         return ("A conexão com o YouTube travou.\n"
                 "Clique em baixar de novo: o download continua de onde parou.")
     if "No video formats" in erro or "reloaded" in erro:
-        return 'Atualize o yt-dlp: python -m pip install -U "yt-dlp[default]"'
+        return ("O yt-dlp ficou desatualizado (o YouTube mudou).\n"
+                "Na página Baixar, clique em \"Atualizar\" (embaixo do botão de baixar) e tente de novo.")
     if "not a bot" in erro or "429" in erro:
         if tem_cookies:
             return "Seus cookies do YouTube venceram ou foram invalidados.\n\n" + PASSOS_COOKIES
         return ("O YouTube bloqueou o acesso sem login.\n\n"
                 "Faça login no YouTube pelo Firefox e tente de novo,\n"
                 f"ou salve um cookies.txt do YouTube nesta pasta:\n{PASTA_SCRIPT}")
+    if "Unable to extract" in erro or "HTTP Error 403" in erro:
+        return ("O YouTube mudou algo e o yt-dlp não conseguiu ler o vídeo.\n"
+                "Na página Baixar, clique em \"Atualizar\" e tente de novo.")
     return "Verifique se o FFmpeg está instalado."

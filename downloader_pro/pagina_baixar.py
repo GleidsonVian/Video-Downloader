@@ -6,7 +6,7 @@ import tkinter as tk
 
 import customtkinter as ctk
 
-from . import avisos, cookies, tema, ytdlp
+from . import atualizador, avisos, cookies, tema, ytdlp
 from .arquivos import limpar_temporarios
 from .config import PASTA_MUSICAS, PASTA_VIDEOS
 
@@ -45,14 +45,71 @@ class PaginaBaixar:
         texto, cor = cookies.texto_status()
         self.status_label = tema.rotulo(quadro, texto, 11, suave=True, wraplength=560, justify="left")
         self.status_label.configure(text_color=tema.AMARELO if cor != "gray" else tema.SUAVE)
-        self.status_label.pack(anchor="w", padx=16, pady=(6, 14))
+        self.status_label.pack(anchor="w", padx=16, pady=(6, 6))
+
+        # Versão do yt-dlp: o YouTube muda sempre e o yt-dlp antigo para de baixar
+        linha = ctk.CTkFrame(quadro, fg_color="transparent")
+        linha.pack(fill=tk.X, padx=16, pady=(0, 14))
+        self.versao_label = tema.rotulo(linha, "yt-dlp: verificando a versão…", 11, suave=True)
+        self.versao_label.pack(side=tk.LEFT)
+        self.btn_versao = tema.botao(linha, "Verificar", tema.CINZA, self.verificar_versao, altura=28, width=150,
+                                     state="disabled")
+        self.btn_versao.pack(side=tk.RIGHT)
+        self.nova_versao = None  # versão nova disponível (texto), se houver
 
         # Aparece quando um vídeo termina de baixar: leva direto para o editor
         self.btn_editar = tema.botao(root, "✂  Cortar este vídeo  →", tema.AZUL, self.app.editar_ultimo_baixado,
                                      altura=50)
+        self.root.after(800, self.verificar_versao)  # depois da janela abrir, sem atrasar a abertura
 
     def na_tela(self, funcao, *args, **kwargs):
         self.app.na_tela(funcao, *args, **kwargs)
+
+    # --- Versão do yt-dlp ---
+    def verificar_versao(self):
+        """Consulta (em segundo plano) a versão do yt-dlp em uso e a mais nova do GitHub; ou, se já há versão nova
+        avisada, baixa e instala"""
+        if self.nova_versao:
+            self.atualizar_ytdlp()
+            return
+        self.btn_versao.configure(state="disabled", text="Verificando…")
+        threading.Thread(target=self.rodar_verificacao, daemon=True).start()
+
+    def rodar_verificacao(self):
+        atual, nova = atualizador.verificar()
+        self.na_tela(self.mostrar_versao, atual, nova)
+
+    def mostrar_versao(self, atual, nova):
+        if not atual:
+            texto, cor, botao = "yt-dlp: não consegui ler a versão", tema.AMARELO, "Verificar de novo"
+        elif nova and atualizador.chave_da_versao(nova) > atualizador.chave_da_versao(atual):
+            self.nova_versao = nova
+            texto, cor, botao = f"yt-dlp {atual} — versão nova: {nova}", tema.AMARELO, "Atualizar"
+        elif nova:
+            texto, cor, botao = f"yt-dlp {atual} · atualizado ✓", tema.VERDE_TEXTO, "Verificar de novo"
+        else:
+            texto, cor, botao = f"yt-dlp {atual} · sem internet para verificar", tema.SUAVE, "Verificar de novo"
+        self.versao_label.configure(text=texto, text_color=cor)
+        self.btn_versao.configure(state="normal", text=botao, fg_color=(tema.VERDE if self.nova_versao else tema.CINZA)[0],
+                                  hover_color=(tema.VERDE if self.nova_versao else tema.CINZA)[1])
+
+    def atualizar_ytdlp(self):
+        if self.app.processos.get("download") and self.app.processos["download"].poll() is None:
+            avisos.avisar(self.root, "Espere o download terminar para atualizar o yt-dlp.", "aviso")
+            return
+        self.btn_versao.configure(state="disabled", text="Baixando…")
+        threading.Thread(target=self.rodar_atualizacao, daemon=True).start()
+
+    def rodar_atualizacao(self):
+        try:
+            versao = atualizador.atualizar(
+                ao_progresso=lambda f: self.na_tela(self.versao_label.configure, text=f"Baixando o yt-dlp novo… {f * 100:.0f}%"))
+            self.nova_versao = None
+            self.na_tela(avisos.avisar, self.root, f"yt-dlp atualizado para {versao}", "sucesso")
+            self.na_tela(self.mostrar_versao, versao, versao)
+        except RuntimeError as erro:
+            self.na_tela(avisos.avisar, self.root, str(erro).split("\n")[0], "erro", detalhes=str(erro))
+            self.na_tela(self.mostrar_versao, atualizador.versao_em_uso(), self.nova_versao)
 
     def musica_baixada(self, caminho):
         self.progress_label.configure(text="Música pronta! Adicione-a em \"Áudio do corte\" no editor.")
