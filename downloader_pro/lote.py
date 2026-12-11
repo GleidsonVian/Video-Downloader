@@ -69,14 +69,16 @@ class Manifesto:
             self._salvar()
 
 
-def executar(tarefas, trabalhar, paralelos, ao_andamento):
+def executar(tarefas, trabalhar, paralelos, ao_andamento, cancelar=None):
     """Roda 'trabalhar(i, tarefa, ao_fracao)' para cada tarefa, 'paralelos' ao mesmo tempo.
 
     trabalhar retorna True se gerou o corte e False se pulou (já estava pronto); ao_fracao(0 a 1) informa o
     andamento daquela tarefa. ao_andamento(prontos, total, fracao_geral, em_andamento) é chamado a cada mudança
     (de várias threads). No primeiro erro nenhuma tarefa nova começa; as que já estão rodando terminam.
-    Retorna (gerados, pulados, [(índice, erro)]).
+    'cancelar' (threading.Event): quando ligado, nada novo começa e as falhas das que estavam rodando não contam
+    como erro (o ffmpeg foi encerrado de propósito). Retorna (gerados, pulados, [(índice, erro)]).
     """
+    cancelar = cancelar or threading.Event()
     total = len(tarefas)
     trava = threading.Lock()
     parciais, contagem, erros = {}, {"gerados": 0, "pulados": 0}, []
@@ -90,7 +92,7 @@ def executar(tarefas, trabalhar, paralelos, ao_andamento):
         ao_andamento(prontos, total, geral, rodando)
 
     def rodar(i):
-        if parou.is_set():
+        if parou.is_set() or cancelar.is_set():
             return
         with trava:
             parciais[i] = 0.0
@@ -103,9 +105,10 @@ def executar(tarefas, trabalhar, paralelos, ao_andamento):
             with trava:
                 contagem["gerados" if gerou else "pulados"] += 1
         except Exception as erro:
-            with trava:
-                erros.append((i, erro))
-            parou.set()
+            if not cancelar.is_set():
+                with trava:
+                    erros.append((i, erro))
+                parou.set()
         finally:
             with trava:
                 parciais.pop(i, None)

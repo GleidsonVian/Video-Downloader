@@ -44,6 +44,13 @@ class SeletorVinheta(ctk.CTkFrame):
             self.atualizar()
             self.escolha.set(os.path.basename(caminho))
 
+    def definir(self, caminho):
+        """Escolhe um arquivo (se ele ainda existir); senão fica em 'Nenhuma'"""
+        if caminho and os.path.exists(caminho):
+            self.arquivos[os.path.basename(caminho)] = os.path.normpath(caminho)
+            self.atualizar()
+            self.escolha.set(os.path.basename(caminho))
+
     def caminho(self):
         """Arquivo escolhido, ou None se for 'Nenhuma'"""
         return self.arquivos.get(self.escolha.get())
@@ -75,6 +82,17 @@ class PainelVinhetas(ctk.CTkFrame):
         """Relê a pasta Vinhetas/ (chamado de tempos em tempos, para achar arquivos colocados depois)"""
         self.abertura.atualizar()
         self.encerramento.atualizar()
+
+    def estado(self):
+        return {"abertura": self.abertura.caminho(), "encerramento": self.encerramento.caminho(),
+                "segundos": self.segundos_imagem.get(), "em_cada_corte": self.em_cada_corte.get()}
+
+    def restaurar(self, dados):
+        self.abertura.definir(dados.get("abertura"))
+        self.encerramento.definir(dados.get("encerramento"))
+        self.segundos_imagem.delete(0, tk.END)
+        self.segundos_imagem.insert(0, dados.get("segundos", "3"))
+        self.em_cada_corte.set(dados.get("em_cada_corte", False))
 
     def segundos_da_imagem(self):
         """Quanto tempo uma imagem fica na tela (1 a 15 s; 3 s se o campo estiver inválido)"""

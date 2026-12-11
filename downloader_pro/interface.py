@@ -4,7 +4,7 @@ import tkinter as tk
 
 import customtkinter as ctk
 
-from . import avisos, tema
+from . import avisos, projeto, tema
 from .biblioteca import JanelaBiblioteca
 from .editor import JanelaEditor
 from .pagina_baixar import PaginaBaixar
@@ -66,6 +66,10 @@ class JanelaPrincipal:
         if nome == "editor":
             editor = JanelaEditor(self.conteudo, lambda p: self.processos.__setitem__("corte", p),
                                   ao_escolher_video=self.video_escolhido)
+            salvo = projeto.carregar()
+            # Se outro vídeo acabou de ser baixado/escolhido, os tempos salvos eram de outro vídeo: só as opções voltam
+            mesmo_video = not self.video_pendente or (salvo or {}).get("video") == self.video_pendente
+            editor.iniciar_projeto(salvo, com_cortes=mesmo_video)
             if self.video_pendente:
                 editor.selecionar_video(self.video_pendente)
                 self.video_pendente = None

@@ -130,8 +130,8 @@ class ListaCortes(ctk.CTkFrame):
                     linha = self.adicionar_linha(focar=False, rolar=False, nome=nome)
                 linha["inicio"].delete(0, tk.END)
                 linha["fim"].delete(0, tk.END)
-                linha["inicio"].insert(0, tempo_curto(inicio))
-                linha["fim"].insert(0, tempo_curto(fim))
+                linha["inicio"].insert(0, inicio if isinstance(inicio, str) else tempo_curto(inicio))
+                linha["fim"].insert(0, fim if isinstance(fim, str) else tempo_curto(fim))
                 self.pendentes -= 1
             if fila:
                 self.dica.configure(text=f"Criando as linhas…  {total - len(fila)} de {total}", text_color=tema.AMARELO)
@@ -142,6 +142,15 @@ class ListaCortes(ctk.CTkFrame):
                 if ao_terminar:
                     ao_terminar(total)
         lote()
+
+    def estado(self):
+        """Linhas preenchidas, como estão escritas na tela: [{'inicio', 'fim', 'nome'}] (para salvar o projeto)"""
+        return [{"inicio": l["inicio"].get(), "fim": l["fim"].get(), "nome": l["nome"].get()}
+                for l in self.linhas if not self.vazia(l)]
+
+    def restaurar(self, linhas):
+        """Recoloca as linhas salvas por estado() (em lotes, como adicionar_cortes)"""
+        self.adicionar_cortes([(l["inicio"], l["fim"], l["nome"]) for l in linhas], substituir=True)
 
     def nomes_na_lista(self):
         return {l["nome"].get().strip().lower() for l in self.linhas}

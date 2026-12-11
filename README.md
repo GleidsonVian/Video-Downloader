@@ -12,6 +12,8 @@ Programa com interface gráfica para baixar vídeos do YouTube (até 1080p) e ge
 - **Cortes automáticos**: o botão *✨ Cortes automáticos…* cria a lista sozinho, dividindo o vídeo em **partes iguais** (30 s a 10 min) ou escolhendo os **momentos mais fortes** do áudio (palmas, berimbau, a roda esquentando). Você confere a lista antes de gerar
 - **Atualizar o yt-dlp pelo programa**: na página Baixar, a linha de baixo mostra a versão do yt-dlp e avisa quando há uma nova. O botão **Atualizar** baixa a versão oficial do GitHub (conferindo o hash SHA-256) para a pasta `Atualizações/`, sem recompilar o .exe. Para voltar à versão original, apague essa pasta
 - **Dividir para o WhatsApp**: em *Cortes automáticos → Dividir (WhatsApp)* o vídeo é cortado em partes do tamanho que você escolher (padrão 180 MB), sem recodificar: rápido e sem perder qualidade. Deixe em *Automático* ou escolha a quantidade de partes
+- **Cancelar a geração**: enquanto gera, o botão vira **✕ CANCELAR**. Os cortes que já ficaram prontos continuam na pasta e, ao gerar de novo, só faltam os restantes
+- **Projeto salvo sozinho**: os cortes da lista, o vídeo, as músicas, a logo e as opções são gravados automaticamente em `Projeto salvo.json`. Ao fechar e abrir o programa, tudo volta ao abrir a página Editar
 - **Lote rápido e à prova de queda**: gera até 4 cortes ao mesmo tempo e, se o lote parar no meio (erro, queda de energia), é só clicar em Gerar de novo: os cortes já prontos com as mesmas opções são pulados e só faltam os restantes. Mudou a música ou a logo? Os cortes são refeitos
 - **Logo em cada corte** (opcional): ligue *Colocar em cada corte gerado* no card de vinhetas e todo corte ganha a abertura no início e o encerramento no fim
 - **Biblioteca**: vídeos, músicas e cortes com o tamanho de cada um; abrir, editar e apagar (vai para a Lixeira)
@@ -113,6 +115,7 @@ downloader_pro/
   janela_automatico.py     janela dos cortes automáticos
   divisao.py               divide um vídeo em partes por tamanho (sem recodificar)
   atualizador.py           atualiza o yt-dlp sem recompilar (Atualizações/yt-dlp.zip)
+  projeto.py               salva e abre o projeto do editor (Projeto salvo.json)
   lote.py                  cortes em paralelo e retomada do lote (.progresso.json)
   painel_saida.py          card de saída (WhatsApp, volume, placa, paralelos, retomar)
   painel_vinhetas.py       abertura/encerramento (montagem e cada corte)

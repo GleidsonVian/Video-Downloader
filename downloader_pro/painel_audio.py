@@ -72,6 +72,28 @@ class PainelAudio(ctk.CTkFrame):
                     justify="left").pack(anchor="w", pady=(2, 0))
         self.atualizar_opcoes()
 
+    def estado(self):
+        """Escolhas do painel, para salvar o projeto"""
+        modo = self.modo.get()
+        volumes = dict(self.volumes)
+        if modo in volumes:
+            volumes[modo] = int(round(self.volume.get()))
+        return {"modo": modo, "musicas": list(self.lista.arquivos), "volumes": volumes,
+                "inicio": self.inicio.get(), "continuar": self.continuar.get()}
+
+    def restaurar(self, dados):
+        self.modo_anterior = "original"  # o volume do modo atual não deve sobrescrever o que foi salvo
+        self.volumes.update({k: v for k, v in dados.get("volumes", {}).items() if k in self.volumes})
+        modo = dados.get("modo", "original")
+        self.modo.set(modo)
+        self.seletor.set(next((nome for nome, valor in MODOS.items() if valor == modo), "Original"))
+        self.lista.adicionar([m for m in dados.get("musicas", []) if os.path.exists(m)])
+        self.inicio.configure(state="normal")
+        self.inicio.delete(0, tk.END)
+        self.inicio.insert(0, dados.get("inicio", "00:00"))
+        self.continuar.set(dados.get("continuar", True))
+        self.atualizar_opcoes()
+
     def continuar_entre_cortes(self):
         """True se cada corte deve pegar o pedaço seguinte da playlist (em vez de todos começarem da 1ª música)"""
         return self.modo.get() != "original" and bool(self.lista.arquivos) and self.continuar.get()

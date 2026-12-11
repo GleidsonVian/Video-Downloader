@@ -1,4 +1,5 @@
 """Página "Editar": escolher o vídeo, marcar cortes (player), definir o áudio e gerar."""
+import json
 import os
 import threading
 import tkinter as tk
@@ -6,7 +7,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from . import avisos, cortes, juncao, lote, tema, trilha
+from . import avisos, cortes, juncao, lote, projeto, tema, trilha
 from .arquivos import abrir_pasta, nome_livre
 from .config import EXT_VIDEO, PASTA_CORTES, PASTA_SCRIPT, PASTA_VIDEOS, PASTA_VINHETAS
 from .janela_automatico import JanelaAutomatico
@@ -33,6 +34,10 @@ class JanelaEditor:
         self.player = None
         self.automatico = None
         self.vinhetas_lidas = None  # data da pasta Vinhetas/ na última leitura
+        self.cancelado = threading.Event()  # o usuário clicou em Cancelar
+        self.texto_gerar = "GERAR CORTES"
+        self.projeto_pronto = False  # só salva o projeto depois de restaurar o anterior (senão apagaria ele)
+        self.projeto_salvo = None  # texto do último estado gravado
         self.processos_corte = {}  # ffmpeg em andamento (vários, quando os cortes saem em paralelo)
 
         self.janela = ctk.CTkFrame(pai, fg_color="transparent")
@@ -83,8 +88,7 @@ class JanelaEditor:
         self.painel_vinhetas = PainelVinhetas(direita)
         self.painel_vinhetas.pack(fill=tk.X, pady=(12, 0))
         self.painel_montagem = PainelMontagem(
-            direita, self.painel_vinhetas, ao_mudar=lambda juntar: self.btn_corte.configure(
-                text="GERAR VÍDEO MONTADO" if juntar else "GERAR CORTES"),
+            direita, self.painel_vinhetas, ao_mudar=self.mudou_montagem,
             duracoes_da_lista=self.duracoes_da_lista)
         self.painel_montagem.pack(fill=tk.X, pady=(12, 0))
         self.painel_audio = PainelAudio(direita)
@@ -101,6 +105,29 @@ class JanelaEditor:
 
     def na_tela(self, funcao, *args, **kwargs):
         agendar(self.janela, funcao, *args, **kwargs)
+
+    # --- Botão Gerar / Cancelar ---
+    def mudou_montagem(self, juntar):
+        self.texto_gerar = "GERAR VÍDEO MONTADO" if juntar else "GERAR CORTES"
+        if self.btn_corte.cget("command") == self.start_corte_thread:  # não mexe no botão enquanto está gerando
+            self.btn_corte.configure(text=self.texto_gerar)
+
+    def modo_cancelar(self):
+        """Enquanto gera, o botão vira Cancelar"""
+        self.cancelado.clear()
+        self.btn_corte.configure(text="✕  CANCELAR", fg_color=tema.VERMELHO[0], hover_color=tema.VERMELHO[1],
+                                 command=self.cancelar, state="normal")
+
+    def modo_gerar(self):
+        self.btn_corte.configure(text=self.texto_gerar, fg_color=tema.AZUL[0], hover_color=tema.AZUL[1],
+                                 command=self.start_corte_thread, state="normal")
+
+    def cancelar(self):
+        """Para a geração: os cortes que já ficaram prontos continuam lá, e dá para retomar depois"""
+        self.cancelado.set()
+        self.btn_corte.configure(text="Cancelando…", state="disabled")
+        for processo in list(self.processos_corte.values()):
+            encerrar_processo(processo)
 
     # --- Durações na tela ---
     def duracoes_da_lista(self):
@@ -125,6 +152,7 @@ class JanelaEditor:
                 return
             self.painel_montagem.atualizar_total()
             self.painel_audio.atualizar_trilha(self.duracao_alvo())
+            self.salvar_projeto()
             # Vinhetas colocadas na pasta depois de abrir o editor aparecem nos menus (só relê se a pasta mudou)
             try:
                 mudou = os.path.getmtime(PASTA_VINHETAS)
@@ -217,6 +245,7 @@ class JanelaEditor:
                 avisos.avisar(self.raiz, "Escolha pelo menos 2 cortes para juntar (botão \"+ Escolher cortes…\"), "
                               "ou 1 corte com uma vinheta.", "aviso")
                 return
+            self.modo_cancelar()
             threading.Thread(target=self.montar_prontos, args=(opcoes, montagem), daemon=True).start()
             return
 
@@ -237,15 +266,15 @@ class JanelaEditor:
             if not (vinhetas["em_cada_corte"] and (vinhetas["abertura"] or vinhetas["encerramento"])):
                 vinhetas = None  # sem vinheta em cada corte: gera os cortes puros, como sempre
             alvo, argumentos = self.fazer_cortes, (lista, opcoes, vinhetas, self.painel_audio.continuar_entre_cortes())
+        self.modo_cancelar()
         threading.Thread(target=alvo, args=argumentos, daemon=True).start()
 
-    @staticmethod
-    def com_plano_b(gerar, usar_gpu):
+    def com_plano_b(self, gerar, usar_gpu):
         """Roda gerar(); se a placa de vídeo falhar, refaz pelo processador (mais lento, mas funciona)"""
         try:
             gerar()
         except RuntimeError:
-            if not usar_gpu:
+            if not usar_gpu or self.cancelado.is_set():
                 raise
             gerar(usar_gpu=False)
 
@@ -257,13 +286,15 @@ class JanelaEditor:
         if texto:
             self.na_tela(self.corte_label.configure, text=texto,
                          text_color=tema.VERMELHO_TEXTO if erro else tema.VERDE_TEXTO)
-        self.na_tela(self.btn_corte.configure, state="normal")
+        self.na_tela(self.modo_gerar)
         self.na_tela(self.corte_bar.set, 0)
 
     def executar_montagem(self, trechos, pasta, opcoes, montagem):
         """Junta os trechos [(arquivo, início, fim)] num vídeo só dentro de 'pasta'"""
-        self.na_tela(self.btn_corte.configure, state="disabled")
+        caminho = None
         try:
+            if self.cancelado.is_set():
+                raise RuntimeError("cancelado")
             caminho = nome_livre(pasta, montagem["nome"])  # não sobrescreve uma montagem anterior
             nome = os.path.basename(caminho)
             gerar = lambda **extra: juncao.juntar_cortes(
@@ -278,6 +309,15 @@ class JanelaEditor:
             self.na_tela(avisos.avisar, self.raiz, f"{nome} pronto ✓", "sucesso", segundos=6)
             self.na_tela(abrir_pasta, pasta)
         except Exception as e:
+            if self.cancelado.is_set():
+                if caminho and os.path.exists(caminho):
+                    try:
+                        os.remove(caminho)  # montagem pela metade
+                    except OSError:
+                        pass
+                self.terminar("Montagem cancelada")
+                self.na_tela(avisos.avisar, self.raiz, "Montagem cancelada", "info")
+                return
             self.terminar("Erro ao montar o vídeo", erro=True)
             self.na_tela(avisos.avisar, self.raiz, "Não consegui montar o vídeo", "erro", detalhes=str(e))
 
@@ -294,6 +334,7 @@ class JanelaEditor:
             trechos = juncao.trechos_de_arquivos(montagem["arquivos"])
         except RuntimeError as e:
             self.na_tela(avisos.avisar, self.raiz, str(e).split("\n")[0], "erro", detalhes=str(e))
+            self.terminar()
             return
         self.executar_montagem(trechos, pasta, opcoes, montagem)
 
@@ -313,7 +354,6 @@ class JanelaEditor:
         """Gera um arquivo para cada corte da lista, vários ao mesmo tempo, pulando os que já estão prontos.
         Com 'vinhetas' (dict do PainelVinhetas), cada corte ganha a abertura no começo e o encerramento no fim."""
         video, pasta = self.video_atual, self.pasta_da_aula()
-        self.na_tela(self.btn_corte.configure, state="disabled")
         registro, retomar = lote.Manifesto(pasta), self.painel_saida.retomar.get()
         fatias = [(None, 0)] * len(lista)
         if continuar_playlist:  # cada corte pega o pedaço seguinte da playlist
@@ -349,7 +389,15 @@ class JanelaEditor:
                 gerar = lambda **extra: cortes.gerar_corte(
                     video, t["inicio"], t["fim"], t["caminho"], ao_iniciar=iniciar, ao_progresso=ao_fracao,
                     **{**t["opcoes"], **extra})
-            self.com_plano_b(gerar, opcoes["usar_gpu"])
+            try:
+                self.com_plano_b(gerar, opcoes["usar_gpu"])
+            except Exception:
+                if self.cancelado.is_set():  # corte pela metade: não deixa arquivo quebrado na pasta
+                    try:
+                        os.remove(t["caminho"])
+                    except OSError:
+                        pass
+                raise
             registro.concluir(t["caminho"], t["assinatura"])
             self.na_tela(avisos.avisar, self.raiz, f"{t['nome']} pronto ✓", "sucesso", segundos=2.5)
             return True
@@ -358,7 +406,13 @@ class JanelaEditor:
             self.mostrar_andamento(f"Cortes: {prontos} de {total} prontos ({rodando} em andamento) — "
                                    f"{geral * 100:.0f}%", geral)
 
-        gerados, pulados, erros = lote.executar(tarefas, trabalhar, self.painel_saida.paralelos(), andamento)
+        gerados, pulados, erros = lote.executar(
+            tarefas, trabalhar, self.painel_saida.paralelos(), andamento, self.cancelado)
+        if self.cancelado.is_set():
+            self.terminar(f"Cancelado — {gerados + pulados} de {len(tarefas)} prontos. Gere de novo para continuar de onde parou.")
+            self.na_tela(avisos.avisar, self.raiz, f"Cancelado: {gerados + pulados} de {len(tarefas)} cortes prontos. "
+                         "Clique em Gerar de novo para continuar.", "info", segundos=8)
+            return
         local = "Cortes" + os.sep + os.path.basename(pasta)
         if erros:
             i, erro = erros[0]
@@ -372,12 +426,50 @@ class JanelaEditor:
         self.na_tela(avisos.avisar, self.raiz, f"{gerados} corte(s) gerado(s){extra}", "sucesso", segundos=6)
         self.na_tela(abrir_pasta, pasta)
 
+    # --- Projeto salvo ---
+    def estado(self):
+        return {"video": self.video_atual, "cortes": self.lista.estado(), "audio": self.painel_audio.estado(),
+                "vinhetas": self.painel_vinhetas.estado(), "saida": self.painel_saida.estado(),
+                "montagem": self.painel_montagem.estado()}
+
+    def salvar_projeto(self):
+        """Grava o projeto se algo mudou desde a última vez (chamado a cada segundo e ao fechar o programa)"""
+        if not self.projeto_pronto or self.lista.pendentes:  # lista ainda sendo montada: o estado está incompleto
+            return
+        estado = self.estado()
+        texto = json.dumps(estado, sort_keys=True, ensure_ascii=False)
+        if texto != self.projeto_salvo and projeto.salvar(estado):
+            self.projeto_salvo = texto
+
+    def iniciar_projeto(self, dados, com_cortes=True):
+        """Restaura o projeto salvo (dados) e só então liga o salvamento automático. Sem cortes (com_cortes=False),
+        recoloca só as opções: serve quando outro vídeo foi aberto e os tempos salvos seriam de outro vídeo."""
+        restaurados = 0
+        if dados:
+            try:
+                self.painel_audio.restaurar(dados.get("audio", {}))
+                self.painel_vinhetas.restaurar(dados.get("vinhetas", {}))
+                self.painel_saida.restaurar(dados.get("saida", {}))
+                self.painel_montagem.restaurar(dados.get("montagem", {}))
+                if com_cortes:
+                    if dados.get("video") and os.path.exists(dados["video"]):
+                        self.selecionar_video(dados["video"])
+                    if dados.get("cortes"):
+                        self.lista.restaurar(dados["cortes"])
+                        restaurados = len(dados["cortes"])
+            except Exception as erro:  # um projeto estranho não pode impedir o editor de abrir
+                avisos.avisar(self.raiz, "Não consegui restaurar tudo do projeto anterior.", "aviso", detalhes=str(erro))
+        self.projeto_pronto = True
+        if restaurados:
+            avisos.avisar(self.raiz, f"Projeto anterior restaurado: {restaurados} corte(s) e as opções.", "info", segundos=6)
+
     def gerando(self):
         return any(p.poll() is None for p in list(self.processos_corte.values()))
 
     def encerrar(self):
         """Chamado ao fechar o programa: confirma se há cortes sendo gerados e fecha o player e os cortes
         automáticos. Retorna False se o usuário desistiu de fechar."""
+        self.salvar_projeto()
         if self.gerando():
             if not messagebox.askyesno("Cortes em andamento",
                                        "Ainda há cortes sendo gerados. Fechar e cancelar?", parent=self.raiz):

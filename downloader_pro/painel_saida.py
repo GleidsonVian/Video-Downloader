@@ -35,6 +35,18 @@ class PainelSaida(ctk.CTkFrame):
         """Opções de saída que vão para o ffmpeg"""
         return dict(limitar_whatsapp=self.whatsapp.get(), equilibrar_volume=self.volume.get(), usar_gpu=self.gpu.get())
 
+    def estado(self):
+        return {"whatsapp": self.whatsapp.get(), "volume": self.volume.get(), "gpu": self.gpu.get(),
+                "retomar": self.retomar.get(), "paralelos": self.paralelos_menu.get()}
+
+    def restaurar(self, dados):
+        self.whatsapp.set(dados.get("whatsapp", True))
+        self.volume.set(dados.get("volume", True))
+        self.gpu.set(dados.get("gpu", False))
+        self.retomar.set(dados.get("retomar", True))
+        if dados.get("paralelos") in PARALELOS:
+            self.paralelos_menu.set(dados["paralelos"])
+
     def paralelos(self):
         return int(self.paralelos_menu.get())
 

@@ -1,4 +1,5 @@
 """Painel "Montagem": juntar vários cortes num vídeo só (da lista de tempos ou de cortes já gerados)."""
+import os
 import tkinter as tk
 
 import customtkinter as ctk
@@ -65,6 +66,24 @@ class PainelMontagem(ctk.CTkFrame):
         self.dica.pack(anchor="w", padx=16, pady=(6, 12))
         self.total_label = tema.rotulo(self, "", 13, True)  # "Montagem: 9 min 23 s", só com a montagem ligada
         self.total_visivel = False
+        self.atualizar()
+
+    def estado(self):
+        return {"juntar": self.juntar.get(), "fonte": self.fonte.get(), "arquivos": list(self.lista.arquivos),
+                "nome": self.nome.get(), "transicao": self.transicao.get()}
+
+    def restaurar(self, dados):
+        self.juntar.set(dados.get("juntar", False))
+        fonte = dados.get("fonte", "lista")
+        rotulo = next((r for r, v in FONTES.items() if v == fonte), "Cortes da lista")
+        self.seletor.set(rotulo)
+        self.fonte.set(FONTES[rotulo])
+        self.lista.adicionar([a for a in dados.get("arquivos", []) if os.path.exists(a)])
+        self.nome.configure(state="normal")
+        self.nome.delete(0, tk.END)
+        self.nome.insert(0, dados.get("nome", "Vídeo montado"))
+        if dados.get("transicao") in TRANSICOES:
+            self.transicao.set(dados["transicao"])
         self.atualizar()
 
     # --- Fonte dos cortes ---
