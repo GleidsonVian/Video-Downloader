@@ -9,12 +9,14 @@ from .biblioteca import JanelaBiblioteca
 from .editor import JanelaEditor
 from .pagina_baixar import PaginaBaixar
 from .pagina_converter import PaginaConverter
+from .pagina_postar import PaginaPostar
 from .pagina_titulos import PaginaTitulos
 from .sistema import agendar, encerrar_processo
 
 # nome interno -> (texto do botão, atalho)
 MENU = {"baixar": ("⬇   Baixar", "1"), "editor": ("✂   Editar", "2"), "biblioteca": ("📚   Biblioteca", "3"),
-        "converter": ("🔄   Converter", "4"), "titulos": ("🏷   Títulos", "5")}
+        "converter": ("🔄   Converter", "4"), "titulos": ("🏷   Títulos", "5"),
+        "postar": ("🚀   Postar", "6")}
 
 
 class JanelaPrincipal:
@@ -57,7 +59,7 @@ class JanelaPrincipal:
             botao.pack(fill=tk.X, padx=12, pady=2)
             self.botoes[nome] = botao
         # Embaixo: o vídeo aberto no editor e as teclas de atalho
-        tema.rotulo(lateral, "Ctrl+1 a Ctrl+5 trocam de página", 10, suave=True, wraplength=170,
+        tema.rotulo(lateral, "Ctrl+1 a Ctrl+6 trocam de página", 10, suave=True, wraplength=170,
                     justify="left").pack(side=tk.BOTTOM, anchor="w", padx=22, pady=(0, 18))
         self.video_menu = tema.rotulo(lateral, "Nenhum vídeo aberto", 11, suave=True, wraplength=170, justify="left")
         self.video_menu.pack(side=tk.BOTTOM, anchor="w", padx=22, pady=(0, 10))
@@ -81,6 +83,8 @@ class JanelaPrincipal:
             return PaginaConverter(self.conteudo, self)
         if nome == "titulos":
             return PaginaTitulos(self.conteudo, self)
+        if nome == "postar":
+            return PaginaPostar(self.conteudo, self)
         return JanelaBiblioteca(self.conteudo, self.editar_video)
 
     def ir_para(self, nome):
@@ -104,7 +108,7 @@ class JanelaPrincipal:
         agendar(self.root, funcao, *args, **kwargs)
 
     def ao_fechar(self):
-        for nome in ("editor", "converter"):  # confirma se há cortes ou conversões em andamento
+        for nome in ("editor", "converter", "postar"):  # confirma se há cortes ou conversões em andamento
             pagina = self.paginas.get(nome)
             if pagina and not pagina.encerrar():
                 return
@@ -113,6 +117,13 @@ class JanelaPrincipal:
         self.root.destroy()
 
     # --- Vídeo e música que chegam de outras páginas ---
+    def titulos_para_postagem(self, lista):
+        """Leva os títulos gerados na página Títulos para a página Postar"""
+        if "postar" not in self.paginas:
+            self.paginas["postar"] = self.criar_pagina("postar")
+        self.paginas["postar"].receber_titulos(lista)
+        self.ir_para("postar")
+
     def video_escolhido(self, nome):
         self.nome_do_video = nome
         self.video_menu.configure(text=nome, text_color=tema.TEXTO)

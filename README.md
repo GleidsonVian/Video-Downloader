@@ -15,6 +15,7 @@ Programa com interface gráfica para baixar vídeos do YouTube (até 1080p) e ge
 - **Formato vertical 9:16 (Shorts, Reels, Status)**: em *Saída → Formato* os vídeos saem em 1080×1920, com o vídeo no meio e o fundo desfocado, ou preenchendo a tela e cortando as laterais. O YouTube só põe nos Shorts vídeos verticais de até 3 minutos
 - **Converter vídeos**: a página *Converter* transforma vídeos do PC (ou cortes já gerados) em outro formato, por exemplo vertical 9:16 para Shorts, vários ao mesmo tempo, com cancelar e retomada. Os arquivos novos vão para `Cortes/Convertidos/` e os originais não são alterados
 - **Títulos de vídeo**: a página *Títulos* sorteia de 5 a 20 títulos com emoji para vídeos de roda de capoeira ou de samba: um modo para você jogando (com o nome do parceiro) e outro para outras pessoas jogando. Basta preencher os nomes e a data, e há botão para copiar cada título (ou todos). O contador avisa se passar de 100 caracteres, o limite do YouTube
+- **Postar no YouTube**: a página *Postar* envia os vídeos de uma pasta para o YouTube Studio, cada um com o título correspondente (vindo da página *Títulos*, botão "Usar na postagem"), com agendamento automático (ex.: 3 por dia a partir de uma data, em horários diferentes). Usa um Chrome próprio do programa (login do Google feito uma vez, guardado em `Perfil do YouTube/`) e manda o vídeo para a Lixeira depois de postado. Requer `playwright` e o Google Chrome instalados
 - **Cancelar a geração**: enquanto gera, o botão vira **✕ CANCELAR**. Os cortes que já ficaram prontos continuam na pasta e, ao gerar de novo, só faltam os restantes
 - **Projeto salvo sozinho**: os cortes da lista, o vídeo, as músicas, a logo e as opções são gravados automaticamente em `Projeto salvo.json`. Ao fechar e abrir o programa, tudo volta ao abrir a página Editar
 - **Lote rápido e à prova de queda**: gera até 4 cortes ao mesmo tempo e, se o lote parar no meio (erro, queda de energia), é só clicar em Gerar de novo: os cortes já prontos com as mesmas opções são pulados e só faltam os restantes. Mudou a música ou a logo? Os cortes são refeitos
@@ -76,7 +77,7 @@ Se o Firefox estiver instalado e logado no YouTube, o programa usa os cookies de
 
 ## Uso
 
-A janela tem um **menu lateral** com cinco páginas: **Baixar**, **Editar**, **Biblioteca**, **Converter** e **Títulos** (atalhos `Ctrl+1` a `Ctrl+5`). O vídeo baixado já fica carregado no editor, e o menu mostra qual vídeo está aberto.
+A janela tem um **menu lateral** com seis páginas: **Baixar**, **Editar**, **Biblioteca**, **Converter**, **Títulos** e **Postar** (atalhos `Ctrl+1` a `Ctrl+6`). O vídeo baixado já fica carregado no editor, e o menu mostra qual vídeo está aberto.
 
 ```bash
 python main.py
@@ -122,6 +123,7 @@ downloader_pro/
   formatos.py              formato vertical 9:16 (filtros do ffmpeg)
   pagina_converter.py      página Converter (vídeos do PC para outro formato)
   titulos.py / pagina_titulos.py  gerador de títulos de vídeo
+  pagina_postar.py / robo_youtube.py / agenda.py / lixeira.py  postagem automática no YouTube
   lote.py                  cortes em paralelo e retomada do lote (.progresso.json)
   painel_saida.py          card de saída (WhatsApp, volume, placa, paralelos, retomar)
   painel_vinhetas.py       abertura/encerramento (montagem e cada corte)

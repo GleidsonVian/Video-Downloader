@@ -76,6 +76,8 @@ class PaginaTitulos:
         self.contagem = tema.rotulo(topo, "", 12, suave=True)
         self.contagem.pack(side=tk.LEFT)
         tema.botao(topo, "Copiar todos", tema.CINZA, self.copiar_todos, altura=30).pack(side=tk.RIGHT)
+        tema.botao(topo, "Usar na postagem →", tema.VERDE, self.usar_na_postagem, altura=30).pack(
+            side=tk.RIGHT, padx=(0, 8))
         self.lista = ctk.CTkScrollableFrame(resultado, fg_color="transparent")
         self.lista.pack(fill=tk.BOTH, expand=True, padx=8, pady=(6, 10))
         self.mostrar([])
@@ -149,6 +151,12 @@ class PaginaTitulos:
     def copiar_todos(self):
         if self.atuais:
             self.copiar("\n".join(self.atuais), f"{len(self.atuais)} títulos copiados ✓")
+
+    def usar_na_postagem(self):
+        if self.atuais:
+            self.app.titulos_para_postagem(list(self.atuais))
+        else:
+            avisos.avisar(self.raiz, "Gere os títulos primeiro.", "aviso")
 
     def encerrar(self):
         return True
