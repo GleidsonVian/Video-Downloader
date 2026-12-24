@@ -12,6 +12,9 @@ Programa com interface gráfica para baixar vídeos do YouTube (até 1080p) e ge
 - **Cortes automáticos**: o botão *✨ Cortes automáticos…* cria a lista sozinho, dividindo o vídeo em **partes iguais** (30 s a 10 min) ou escolhendo os **momentos mais fortes** do áudio (palmas, berimbau, a roda esquentando). Você confere a lista antes de gerar
 - **Atualizar o yt-dlp pelo programa**: na página Baixar, a linha de baixo mostra a versão do yt-dlp e avisa quando há uma nova. O botão **Atualizar** baixa a versão oficial do GitHub (conferindo o hash SHA-256) para a pasta `Atualizações/`, sem recompilar o .exe. Para voltar à versão original, apague essa pasta
 - **Dividir para o WhatsApp**: em *Cortes automáticos → Dividir (WhatsApp)* o vídeo é cortado em partes do tamanho que você escolher (padrão 180 MB), sem recodificar: rápido e sem perder qualidade. Deixe em *Automático* ou escolha a quantidade de partes
+- **Formato vertical 9:16 (Shorts, Reels, Status)**: em *Saída → Formato* os vídeos saem em 1080×1920, com o vídeo no meio e o fundo desfocado, ou preenchendo a tela e cortando as laterais. O YouTube só põe nos Shorts vídeos verticais de até 3 minutos
+- **Converter vídeos**: a página *Converter* transforma vídeos do PC (ou cortes já gerados) em outro formato, por exemplo vertical 9:16 para Shorts, vários ao mesmo tempo, com cancelar e retomada. Os arquivos novos vão para `Cortes/Convertidos/` e os originais não são alterados
+- **Títulos de vídeo**: a página *Títulos* sorteia de 5 a 20 títulos com emoji para vídeos de roda: um modo para você jogando (com o nome do parceiro) e outro para outras pessoas jogando. Basta preencher os nomes e a data, e há botão para copiar cada título (ou todos). O contador avisa se passar de 100 caracteres, o limite do YouTube
 - **Cancelar a geração**: enquanto gera, o botão vira **✕ CANCELAR**. Os cortes que já ficaram prontos continuam na pasta e, ao gerar de novo, só faltam os restantes
 - **Projeto salvo sozinho**: os cortes da lista, o vídeo, as músicas, a logo e as opções são gravados automaticamente em `Projeto salvo.json`. Ao fechar e abrir o programa, tudo volta ao abrir a página Editar
 - **Lote rápido e à prova de queda**: gera até 4 cortes ao mesmo tempo e, se o lote parar no meio (erro, queda de energia), é só clicar em Gerar de novo: os cortes já prontos com as mesmas opções são pulados e só faltam os restantes. Mudou a música ou a logo? Os cortes são refeitos
@@ -73,7 +76,7 @@ Se o Firefox estiver instalado e logado no YouTube, o programa usa os cookies de
 
 ## Uso
 
-A janela tem um **menu lateral** com três páginas: **Baixar**, **Editar** e **Biblioteca** (atalhos `Ctrl+1`, `Ctrl+2`, `Ctrl+3`). O vídeo baixado já fica carregado no editor, e o menu mostra qual vídeo está aberto.
+A janela tem um **menu lateral** com cinco páginas: **Baixar**, **Editar**, **Biblioteca**, **Converter** e **Títulos** (atalhos `Ctrl+1` a `Ctrl+5`). O vídeo baixado já fica carregado no editor, e o menu mostra qual vídeo está aberto.
 
 ```bash
 python main.py
@@ -116,6 +119,9 @@ downloader_pro/
   divisao.py               divide um vídeo em partes por tamanho (sem recodificar)
   atualizador.py           atualiza o yt-dlp sem recompilar (Atualizações/yt-dlp.zip)
   projeto.py               salva e abre o projeto do editor (Projeto salvo.json)
+  formatos.py              formato vertical 9:16 (filtros do ffmpeg)
+  pagina_converter.py      página Converter (vídeos do PC para outro formato)
+  titulos.py / pagina_titulos.py  gerador de títulos de vídeo
   lote.py                  cortes em paralelo e retomada do lote (.progresso.json)
   painel_saida.py          card de saída (WhatsApp, volume, placa, paralelos, retomar)
   painel_vinhetas.py       abertura/encerramento (montagem e cada corte)

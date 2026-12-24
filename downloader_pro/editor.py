@@ -11,12 +11,14 @@ from . import avisos, cortes, juncao, lote, projeto, tema, trilha
 from .arquivos import abrir_pasta, nome_livre
 from .config import EXT_VIDEO, PASTA_CORTES, PASTA_SCRIPT, PASTA_VIDEOS, PASTA_VINHETAS
 from .janela_automatico import JanelaAutomatico
+from .formatos import LIMITE_SHORTS
 from .lista_cortes import ListaCortes
 from .painel_audio import PainelAudio
 from .painel_montagem import PainelMontagem
 from .painel_saida import PainelSaida
 from .painel_vinhetas import PainelVinhetas
 from .player import PlayerCortes, carregar_vlc
+from .seletor import SeletorCortes
 from .sistema import agendar, encerrar_processo
 from .tempos import formatar_tempo
 
@@ -89,7 +91,7 @@ class JanelaEditor:
         self.painel_vinhetas.pack(fill=tk.X, pady=(12, 0))
         self.painel_montagem = PainelMontagem(
             direita, self.painel_vinhetas, ao_mudar=self.mudou_montagem,
-            duracoes_da_lista=self.duracoes_da_lista)
+            duracoes_da_lista=self.duracoes_da_lista, ao_so_vinheta=self.so_vinheta)
         self.painel_montagem.pack(fill=tk.X, pady=(12, 0))
         self.painel_audio = PainelAudio(direita)
         self.painel_audio.pack(fill=tk.X, pady=(12, 0))
@@ -253,6 +255,9 @@ class JanelaEditor:
             avisos.avisar(self.raiz, "Escolha um vídeo primeiro (ou use a montagem com cortes já gerados).", "aviso")
             return
         lista, erros = self.lista.ler_cortes()
+        if opcoes["formato"] and any(fim - inicio > LIMITE_SHORTS for inicio, fim, _ in lista):
+            avisos.avisar(self.raiz, "Alguns cortes passam de 3 minutos: o YouTube só põe nos Shorts vídeos "
+                          "verticais de até 3 minutos.", "aviso", segundos=9)
         if erros:
             avisos.avisar(self.raiz, "Corrija os cortes:\n" + "\n".join(erros), "aviso", segundos=9)
             return
@@ -337,6 +342,65 @@ class JanelaEditor:
             self.terminar()
             return
         self.executar_montagem(trechos, pasta, opcoes, montagem)
+
+    # --- Só a vinheta, em cortes que já existem ---
+    def so_vinheta(self):
+        """Escolhe cortes prontos e gera uma cópia de cada um com a abertura e o encerramento (os originais ficam)"""
+        if self.btn_corte.cget("command") != self.start_corte_thread:
+            avisos.avisar(self.raiz, "Espere a geração terminar (ou cancele) antes de colocar vinhetas.", "aviso")
+            return
+        vinhetas = self.painel_vinhetas.opcoes()
+        if not (vinhetas["abertura"] or vinhetas["encerramento"]):
+            avisos.avisar(self.raiz, "Escolha a abertura e/ou o encerramento no quadro \"Vinhetas (logo)\" primeiro.",
+                          "aviso")
+            return
+        janela = SeletorCortes(self.raiz, self.colocar_vinhetas_em, "Escolher cortes para colocar a vinheta",
+                               "Cada corte escolhido vira um arquivo novo, com a vinheta. Os originais não mudam.")
+        janela.janela.after(150, janela.janela.focus_force)
+
+    def colocar_vinhetas_em(self, caminhos):
+        if not caminhos:
+            return
+        vinhetas = self.painel_vinhetas.opcoes()  # lê de novo: pode ter mudado enquanto a janela estava aberta
+        opcoes = {**self.painel_saida.opcoes(), "formato": None}  # cortes prontos já têm o formato certo
+        self.modo_cancelar()
+        threading.Thread(target=self.colocar_vinhetas, args=(list(caminhos), vinhetas, opcoes), daemon=True).start()
+
+    def colocar_vinhetas(self, caminhos, vinhetas, opcoes):
+        pasta = os.path.join(PASTA_CORTES, "Com vinheta")
+        os.makedirs(pasta, exist_ok=True)
+        total, feitos, caminho = len(caminhos), 0, None
+        try:
+            for i, origem in enumerate(caminhos):
+                if self.cancelado.is_set():
+                    raise RuntimeError("cancelado")
+                nome = os.path.splitext(os.path.basename(origem))[0]
+                caminho = nome_livre(pasta, nome)
+                trechos = juncao.trechos_de_arquivos([origem])
+                andamento = lambda f, i=i, nome=nome: self.mostrar_andamento(
+                    f"Vinheta {i + 1} de {total}: {nome} — {f * 100:.0f}%", (i + f) / total)
+                gerar = lambda **extra: juncao.juntar_cortes(
+                    trechos, caminho, TRANSICAO_NO_CORTE, ao_iniciar=lambda p: self.registrar_processo("vinheta", p),
+                    abertura=vinhetas["abertura"], encerramento=vinhetas["encerramento"],
+                    duracao_imagem=vinhetas["duracao_imagem"], ao_progresso=andamento, **{**opcoes, **extra})
+                self.com_plano_b(gerar, opcoes["usar_gpu"])
+                feitos += 1
+                caminho = None
+            self.terminar(f"✓ {feitos} corte(s) com vinheta em Cortes\\Com vinheta")
+            self.na_tela(avisos.avisar, self.raiz, f"{feitos} corte(s) com vinheta ✓", "sucesso", segundos=6)
+            self.na_tela(abrir_pasta, pasta)
+        except Exception as e:
+            if caminho and os.path.exists(caminho):
+                try:
+                    os.remove(caminho)  # arquivo pela metade
+                except OSError:
+                    pass
+            if self.cancelado.is_set():
+                self.terminar(f"Cancelado — {feitos} de {total} com vinheta")
+                self.na_tela(avisos.avisar, self.raiz, f"Cancelado: {feitos} de {total} prontos", "info")
+                return
+            self.terminar(f"Erro — {feitos} de {total} com vinheta", erro=True)
+            self.na_tela(avisos.avisar, self.raiz, "Não consegui colocar a vinheta", "erro", detalhes=str(e))
 
     @staticmethod
     def duracoes_de_saida(lista, vinhetas):

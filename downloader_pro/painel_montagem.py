@@ -17,7 +17,7 @@ DICAS = {"lista": "A ordem é a da lista de cortes (use ▲ ▼). Os nomes dos c
 
 
 class PainelMontagem(ctk.CTkFrame):
-    def __init__(self, pai, vinhetas, ao_mudar=None, duracoes_da_lista=None):
+    def __init__(self, pai, vinhetas, ao_mudar=None, duracoes_da_lista=None, ao_so_vinheta=None):
         """vinhetas: o PainelVinhetas (abertura e encerramento que entram no começo e no fim do vídeo final);
         duracoes_da_lista(): durações (s) dos cortes da lista de tempos do editor (fonte "Cortes da lista")"""
         super().__init__(pai, fg_color=tema.CARTAO, corner_radius=14, border_width=1, border_color=tema.BORDA)
@@ -66,6 +66,9 @@ class PainelMontagem(ctk.CTkFrame):
         self.dica.pack(anchor="w", padx=16, pady=(6, 12))
         self.total_label = tema.rotulo(self, "", 13, True)  # "Montagem: 9 min 23 s", só com a montagem ligada
         self.total_visivel = False
+        if ao_so_vinheta:  # cortes que já existem ganham a abertura/encerramento, um arquivo para cada um
+            tema.botao(self, "Só colocar a vinheta em cortes prontos…", tema.CINZA, ao_so_vinheta, altura=32).pack(
+                fill=tk.X, padx=16, pady=(4, 12))
         self.atualizar()
 
     def estado(self):

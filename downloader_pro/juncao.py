@@ -3,7 +3,7 @@ import os
 import subprocess
 
 from .config import EXT_IMAGEM
-from . import trilha
+from . import formatos, trilha
 from .cortes import LOUDNORM, filtro_audio, opcoes_de_video, rodar_ffmpeg
 from .midia import info_midia
 
@@ -31,7 +31,7 @@ def cor_de_fundo(imagem):
 
 
 def montar_filtro(duracoes, transicao, modo_audio="original", equilibrar_volume=False, volume_musica=30,
-                  tamanho=None, entradas=None, fundos=None):
+                  tamanho=None, entradas=None, fundos=None, formato=None, imagens=None):
     """Monta o filtro do ffmpeg para emendar os trechos. Retorna (filtro, duração_total_em_segundos).
 
     'entradas' diz, para cada trecho, o par (índice da entrada de vídeo, índice da entrada de áudio) no
@@ -40,6 +40,8 @@ def montar_filtro(duracoes, transicao, modo_audio="original", equilibrar_volume=
     'tamanho' (largura, altura) ajusta trechos de tamanhos diferentes ao mesmo quadro, com faixas pretas
     se a proporção for outra (cortes de aulas diferentes podem ter resoluções diferentes).
     'fundos' dá a cor dessas faixas em cada trecho (padrão: preto).
+    'formato' ("desfoque" ou "corte") deixa os vídeos em 9:16; 'imagens' diz quais trechos são imagens
+    (elas só ganham faixas na cor do fundo, sem desfoque).
     """
     n = len(duracoes)
     entradas = entradas or [(i, i) for i in range(n)]
@@ -49,12 +51,18 @@ def montar_filtro(duracoes, transicao, modo_audio="original", equilibrar_volume=
     filtro = []
     for i, (entrada_video, entrada_audio) in enumerate(entradas):
         ajuste = ""
-        if tamanho:
+        vertical = formato and not (imagens and imagens[i])
+        if tamanho and not vertical:
             w, h = tamanho
             ajuste = (f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
                       f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={fundos[i]},")
         # Mesmo formato em todos os trechos: o xfade e o concat exigem
-        filtro.append(f"[{entrada_video}:v]settb=AVTB,setpts=PTS-STARTPTS,{ajuste}fps=30,format=yuv420p,setsar=1[v{i}]")
+        if vertical:
+            filtro.append(f"[{entrada_video}:v]settb=AVTB,setpts=PTS-STARTPTS[t{i}]")
+            filtro.append(formatos.grafo(formato, f"[t{i}]", f"[f{i}]", i))
+            filtro.append(f"[f{i}]fps=30,format=yuv420p,setsar=1[v{i}]")
+        else:
+            filtro.append(f"[{entrada_video}:v]settb=AVTB,setpts=PTS-STARTPTS,{ajuste}fps=30,format=yuv420p,setsar=1[v{i}]")
         filtro.append(f"[{entrada_audio}:a]aresample=48000,asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo[a{i}]")
 
     if fade <= 0:  # corte seco
@@ -134,7 +142,7 @@ def trecho_de_vinheta(caminho, duracao_imagem):
 def juntar_cortes(trechos, caminho_saida, transicao=0.0, limitar_whatsapp=False,
                   equilibrar_volume=False, usar_gpu=False, modo_audio="original", musica=None,
                   volume_musica=30, inicio_musica=0, abertura=None, encerramento=None, duracao_imagem=3.0,
-                  ao_progresso=None, ao_iniciar=None):
+                  formato=None, ao_progresso=None, ao_iniciar=None):
     """Junta os 'trechos' [(caminho, início, fim), ...], na ordem dada, num único arquivo.
 
     Os trechos podem ser partes de um mesmo vídeo ou arquivos diferentes (cortes já prontos).
@@ -147,6 +155,8 @@ def juntar_cortes(trechos, caminho_saida, transicao=0.0, limitar_whatsapp=False,
         trilha.validar(musicas)
     principal = info_midia(trechos[0][0])  # o tamanho do vídeo final é o do primeiro CORTE, não o da vinheta
     tamanho = (principal["largura"], principal["altura"]) if principal["largura"] else None
+    if formato:
+        tamanho = (formatos.LARGURA, formatos.ALTURA)
     todos = list(trechos)
     if abertura:
         todos.insert(0, trecho_de_vinheta(abertura, duracao_imagem))
@@ -157,7 +167,7 @@ def juntar_cortes(trechos, caminho_saida, transicao=0.0, limitar_whatsapp=False,
     duracoes = [fim - inicio for _, inicio, fim in todos]
     fundos = [cor_de_fundo(c) if eh_imagem(c) else "black" for c, _, _ in todos]
     filtro, total = montar_filtro(duracoes, transicao, modo_audio, equilibrar_volume, volume_musica, tamanho,
-                                  pares, fundos)
+                                  pares, fundos, formato, [eh_imagem(c) for c, _, _ in todos])
     if modo_audio != "original":  # a trilha de música cobre o vídeo todo, tocando as músicas em sequência
         entradas_musica, filtro_trilha = trilha.montar_trilha(musicas, inicio_musica, total, proxima)
         argumentos += entradas_musica

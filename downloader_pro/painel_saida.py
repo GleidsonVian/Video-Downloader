@@ -4,6 +4,7 @@ import tkinter as tk
 import customtkinter as ctk
 
 from . import tema
+from .formatos import FORMATOS, LIMITE_SHORTS
 
 PARALELOS = ["1", "2", "3", "4"]
 
@@ -21,6 +22,15 @@ class PainelSaida(ctk.CTkFrame):
         tema.chave(self, "Equilibrar volume do áudio", self.volume).pack(anchor="w", padx=16, pady=(8, 0))
         self.check_gpu = tema.chave(self, "Usar placa de vídeo (mais rápido)", self.gpu)
         self.check_gpu.pack(anchor="w", padx=16, pady=(8, 0))
+        linha_formato = ctk.CTkFrame(self, fg_color="transparent")
+        linha_formato.pack(fill=tk.X, padx=16, pady=(10, 0))
+        tema.rotulo(linha_formato, "Formato", 12, suave=True).pack(side=tk.LEFT)
+        self.formato_menu = tema.menu(linha_formato, list(FORMATOS), largura=230)
+        self.formato_menu.set("Original (horizontal)")
+        self.formato_menu.pack(side=tk.RIGHT)
+        tema.rotulo(self, f"YouTube Shorts, Reels e Status pedem vídeo vertical (9:16). No Shorts, até "
+                    f"{LIMITE_SHORTS // 60} minutos.", 11, suave=True, wraplength=300, justify="left").pack(
+            anchor="w", padx=16, pady=(2, 0))
         tema.chave(self, "Pular cortes já gerados (retomar)", self.retomar).pack(anchor="w", padx=16, pady=(8, 0))
         tema.rotulo(self, "Se o lote parar no meio, é só gerar de novo: só faltam os que não ficaram prontos.", 11,
                     suave=True, wraplength=300, justify="left").pack(anchor="w", padx=16, pady=(2, 0))
@@ -33,17 +43,21 @@ class PainelSaida(ctk.CTkFrame):
 
     def opcoes(self):
         """Opções de saída que vão para o ffmpeg"""
-        return dict(limitar_whatsapp=self.whatsapp.get(), equilibrar_volume=self.volume.get(), usar_gpu=self.gpu.get())
+        return dict(limitar_whatsapp=self.whatsapp.get(), equilibrar_volume=self.volume.get(), usar_gpu=self.gpu.get(),
+                    formato=FORMATOS[self.formato_menu.get()])
 
     def estado(self):
         return {"whatsapp": self.whatsapp.get(), "volume": self.volume.get(), "gpu": self.gpu.get(),
-                "retomar": self.retomar.get(), "paralelos": self.paralelos_menu.get()}
+                "retomar": self.retomar.get(), "paralelos": self.paralelos_menu.get(),
+                "formato": self.formato_menu.get()}
 
     def restaurar(self, dados):
         self.whatsapp.set(dados.get("whatsapp", True))
         self.volume.set(dados.get("volume", True))
         self.gpu.set(dados.get("gpu", False))
         self.retomar.set(dados.get("retomar", True))
+        if dados.get("formato") in FORMATOS:
+            self.formato_menu.set(dados["formato"])
         if dados.get("paralelos") in PARALELOS:
             self.paralelos_menu.set(dados["paralelos"])
 

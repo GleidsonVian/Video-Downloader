@@ -1,7 +1,7 @@
 """Geração dos cortes com o ffmpeg (sem nada de interface)."""
 import subprocess
 
-from . import trilha
+from . import formatos, trilha
 from .midia import info_midia  # noqa: F401  (outros módulos importam daqui)
 
 SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -94,12 +94,13 @@ def opcoes_de_video(caminho_video, duracao, limitar_whatsapp, usar_gpu):
 
 def gerar_corte(caminho_video, inicio, fim, caminho_corte, limitar_whatsapp=False, equilibrar_volume=False,
                 usar_gpu=False, modo_audio="original", musica=None, volume_musica=30, inicio_musica=0,
-                ao_progresso=None, ao_iniciar=None):
+                formato=None, ao_progresso=None, ao_iniciar=None):
     """Corta o trecho [inicio, fim] do vídeo com o ffmpeg, reprocessando para o corte ficar exato.
 
     modo_audio: "original" (áudio do vídeo), "mistura" (áudio do vídeo + música baixinha ao fundo)
     ou "musica" (só a música). 'musica' pode ser um arquivo ou uma lista de arquivos: tocam em sequência,
     com transição, e a lista recomeça sozinha se for mais curta que o corte.
+    formato: None (como o vídeo é) ou "desfoque" / "corte" (vertical 9:16, veja formatos.py).
     ao_progresso(fração 0 a 1) acompanha o andamento; ao_iniciar(processo) permite cancelar.
     """
     duracao = fim - inicio
@@ -116,6 +117,7 @@ def gerar_corte(caminho_video, inicio, fim, caminho_corte, limitar_whatsapp=Fals
     comando = [
         "ffmpeg", "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
         "-ss", str(inicio), "-i", caminho_video, *entrada_musica, "-t", str(duracao),
+        *((["-vf", formatos.grafo(formato)]) if formato else []),
         *opcoes_de_video(caminho_video, duracao, limitar_whatsapp, usar_gpu), *audio_opts,
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
         caminho_corte,

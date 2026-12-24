@@ -8,10 +8,13 @@ from . import avisos, projeto, tema
 from .biblioteca import JanelaBiblioteca
 from .editor import JanelaEditor
 from .pagina_baixar import PaginaBaixar
+from .pagina_converter import PaginaConverter
+from .pagina_titulos import PaginaTitulos
 from .sistema import agendar, encerrar_processo
 
 # nome interno -> (texto do botão, atalho)
-MENU = {"baixar": ("⬇   Baixar", "1"), "editor": ("✂   Editar", "2"), "biblioteca": ("📚   Biblioteca", "3")}
+MENU = {"baixar": ("⬇   Baixar", "1"), "editor": ("✂   Editar", "2"), "biblioteca": ("📚   Biblioteca", "3"),
+        "converter": ("🔄   Converter", "4"), "titulos": ("🏷   Títulos", "5")}
 
 
 class JanelaPrincipal:
@@ -54,7 +57,7 @@ class JanelaPrincipal:
             botao.pack(fill=tk.X, padx=12, pady=2)
             self.botoes[nome] = botao
         # Embaixo: o vídeo aberto no editor e as teclas de atalho
-        tema.rotulo(lateral, "Ctrl+1 · Ctrl+2 · Ctrl+3 trocam de página", 10, suave=True, wraplength=170,
+        tema.rotulo(lateral, "Ctrl+1 a Ctrl+5 trocam de página", 10, suave=True, wraplength=170,
                     justify="left").pack(side=tk.BOTTOM, anchor="w", padx=22, pady=(0, 18))
         self.video_menu = tema.rotulo(lateral, "Nenhum vídeo aberto", 11, suave=True, wraplength=170, justify="left")
         self.video_menu.pack(side=tk.BOTTOM, anchor="w", padx=22, pady=(0, 10))
@@ -74,6 +77,10 @@ class JanelaPrincipal:
                 editor.selecionar_video(self.video_pendente)
                 self.video_pendente = None
             return editor
+        if nome == "converter":
+            return PaginaConverter(self.conteudo, self)
+        if nome == "titulos":
+            return PaginaTitulos(self.conteudo, self)
         return JanelaBiblioteca(self.conteudo, self.editar_video)
 
     def ir_para(self, nome):
@@ -97,9 +104,10 @@ class JanelaPrincipal:
         agendar(self.root, funcao, *args, **kwargs)
 
     def ao_fechar(self):
-        editor = self.paginas.get("editor")
-        if editor and not editor.encerrar():
-            return
+        for nome in ("editor", "converter"):  # confirma se há cortes ou conversões em andamento
+            pagina = self.paginas.get(nome)
+            if pagina and not pagina.encerrar():
+                return
         for processo in self.processos.values():
             encerrar_processo(processo)
         self.root.destroy()

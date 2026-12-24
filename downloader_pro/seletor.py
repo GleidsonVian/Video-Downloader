@@ -96,9 +96,10 @@ class SeletorArquivos:
 class SeletorCortes(SeletorArquivos):
     """Escolher cortes já gerados (agrupados por aula) para a montagem"""
 
-    def __init__(self, janela_pai, ao_escolher):
+    def __init__(self, janela_pai, ao_escolher, titulo="Escolher cortes para a montagem",
+                 dica="A ordem na montagem você ajusta depois, com ▲ ▼."):
         super().__init__(
-            janela_pai, ao_escolher, "Escolher cortes para a montagem", "A ordem na montagem você ajusta depois, com ▲ ▼.",
+            janela_pai, ao_escolher, titulo, dica,
             [(os.path.basename(pasta), arquivos) for pasta, arquivos in listar_aulas(PASTA_CORTES)],
             "Você ainda não gerou nenhum corte.\nUse \"Outro vídeo do PC…\" para escolher arquivos de qualquer pasta.",
             [("Vídeos", " ".join("*" + e for e in EXT_VIDEO)), ("Todos", "*.*")], PASTA_CORTES,
