@@ -39,6 +39,12 @@ class PaginaTitulos:
         self.modo.set(EU)
         self.modo.pack(fill=tk.X, padx=16, pady=(10, 4))
 
+        self.estilo = ctk.CTkSegmentedButton(
+            dados, values=list(titulos.ESTILOS), height=30, corner_radius=8, fg_color=tema.CAMPO,
+            selected_color=tema.VERDE[0], selected_hover_color=tema.VERDE[1], unselected_color=tema.CAMPO,
+            unselected_hover_color=tema.CINZA[0], font=tema.fonte(12, True))
+        self.estilo.set(titulos.CAPOEIRA)
+        self.estilo.pack(fill=tk.X, padx=16, pady=(4, 0))
         self.campo_nome = self.novo_campo(dados, "Seu nome (como aparece nos títulos)", "ex.: Gleidson")
         self.campo_parceiro = self.novo_campo(dados, "", "")
         self.rotulo_parceiro = self.campo_parceiro.rotulo
@@ -104,7 +110,8 @@ class PaginaTitulos:
             return
         if eu:
             self.salvar_nome(nome)
-        self.mostrar(titulos.gerar(int(self.quantidade.get()), data, nome, self.campo_parceiro.get()))
+        self.mostrar(titulos.gerar(int(self.quantidade.get()), data, nome, self.campo_parceiro.get(),
+                                       self.estilo.get()))
 
     def salvar_nome(self, nome):
         try:

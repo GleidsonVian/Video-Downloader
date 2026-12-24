@@ -1,4 +1,4 @@
-"""Gerador de títulos para vídeos de roda de capoeira (sem interface).
+"""Gerador de títulos para vídeos de roda de capoeira ou de samba (sem interface).
 
 Modelos usam {nome} (quem joga), {parceiro} (com quem joga) e {data}. Os vídeos do próprio usuário usam emojis
 de jogo/energia; os de outras pessoas, emojis de roda/música, para os dois tipos não parecerem iguais.
@@ -58,25 +58,79 @@ OUTROS_SEM_NOMES = [
 ]
 EMOJIS_OUTROS = ["🎶", "👏", "🪘", "🥁", "🎵", "🤝", "🌟"]
 
+# --- Roda de samba ---
+SAMBA_EU_COM_PARCEIRO = [
+    "{e} {nome} e {parceiro} | Roda de Samba | {data}",
+    "{e} {nome} x {parceiro} no samba | Roda de Samba {data}",
+    "{e} Roda de Samba: {nome} com {parceiro} ({data})",
+    "{e} {nome} e {parceiro} botando pra tocar | Samba {data}",
+    "{e} Samba de primeira com {nome} e {parceiro} | {data}",
+    "{e} {nome} chamou {parceiro} pro samba 🎶 | Roda {data}",
+    "{e} Roda de Samba ao vivo | {nome} e {parceiro} | {data}",
+    "{e} Quando {nome} e {parceiro} se encontram no samba | {data}",
+    "{e} {nome} e {parceiro} na roda | Samba raiz {data}",
+    "{e} Pagode na roda: {nome} e {parceiro} | {data}",
+]
+SAMBA_EU_SOZINHO = [
+    "{e} {nome} na Roda de Samba | {data}",
+    "{e} Roda de Samba ao vivo | {nome} | {data}",
+    "{e} {nome} botando pra tocar | Samba {data}",
+    "{e} Samba de primeira com {nome} | {data}",
+    "{e} {nome} no samba | Roda de Samba ({data})",
+    "{e} Samba raiz: {nome} na roda | {data}",
+]
+EMOJIS_SAMBA_EU = ["🔥", "🎤", "🎸", "🪘", "🥁", "💃"]
+SAMBA_OUTROS_COM_NOMES = [
+    "{e} {nome} na Roda de Samba | {data}",
+    "{e} Roda de Samba ao vivo com {nome} | {data}",
+    "{e} Samba de primeira: {nome} | {data}",
+    "{e} {nome} no samba | Roda {data}",
+    "{e} O samba de {nome} na roda 🎶 | {data}",
+    "{e} Samba raiz com {nome} | {data}",
+    "{e} Pagode na roda: {nome} | {data}",
+    "{e} Roda de Samba ({data}) | {nome}",
+]
+SAMBA_OUTROS_SEM_NOMES = [
+    "{e} Roda de Samba ao vivo | {data}",
+    "{e} Samba de primeira na roda | {data}",
+    "{e} Roda de Samba | Samba raiz | {data}",
+    "{e} Pagode na roda 🎶 | {data}",
+    "{e} Roda de Samba: ninguém ficou parado! | {data}",
+    "{e} Samba ao vivo na roda | {data}",
+    "{e} Olha esse samba! Roda de Samba | {data}",
+    "{e} Roda de Samba ({data}) | Cavaco, pandeiro e voz",
+    "{e} Clima de samba na roda | {data}",
+    "{e} Samba na roda | Tarde de música e alegria | {data}",
+]
+EMOJIS_SAMBA_OUTROS = ["🎶", "👏", "🪘", "🥁", "🎵", "💃", "🌟"]
+
+CAPOEIRA, SAMBA = "Capoeira", "Samba"
+ESTILOS = {
+    CAPOEIRA: (EU_COM_PARCEIRO, EU_SOZINHO, EMOJIS_EU, OUTROS_COM_NOMES, OUTROS_SEM_NOMES, EMOJIS_OUTROS),
+    SAMBA: (SAMBA_EU_COM_PARCEIRO, SAMBA_EU_SOZINHO, EMOJIS_SAMBA_EU, SAMBA_OUTROS_COM_NOMES,
+            SAMBA_OUTROS_SEM_NOMES, EMOJIS_SAMBA_OUTROS),
+}
+
 
 def _preencher(modelo, emojis, nome, parceiro, data):
     texto = modelo.format(e=random.choice(emojis), nome=nome, parceiro=parceiro, data=data)
     return " ".join(texto.split())
 
 
-def gerar(quantidade, data, nome="", parceiro=""):
+def gerar(quantidade, data, nome="", parceiro="", estilo=CAPOEIRA):
     """Títulos diferentes entre si. Sem 'nome', são vídeos de outras pessoas jogando.
 
     Com 'nome' o vídeo é do próprio usuário (e 'parceiro' é com quem ele joga, se houver). Em vídeos de
     outras pessoas, 'parceiro' pode trazer os nomes de quem joga. Retorna uma lista de textos.
     """
     data, nome, parceiro = data.strip(), nome.strip(), parceiro.strip()
+    eu_com, eu_so, emojis_eu, outros_com, outros_sem, emojis_outros = ESTILOS[estilo]
     if nome:
-        modelos, emojis = (EU_COM_PARCEIRO if parceiro else EU_SOZINHO), EMOJIS_EU
+        modelos, emojis = (eu_com if parceiro else eu_so), emojis_eu
     elif parceiro:
-        modelos, emojis, nome = OUTROS_COM_NOMES, EMOJIS_OUTROS, parceiro
+        modelos, emojis, nome = outros_com, emojis_outros, parceiro
     else:
-        modelos, emojis = OUTROS_SEM_NOMES, EMOJIS_OUTROS
+        modelos, emojis = outros_sem, emojis_outros
     modelos = random.sample(modelos, len(modelos))  # embaralha: cada modelo só se repete depois de todos usados
     titulos = []
     for i in range(quantidade):
