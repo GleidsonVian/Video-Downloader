@@ -8,7 +8,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from . import agenda, avisos, lixeira, robo_youtube, tema
+from . import agenda, avisos, lixeira, robo_youtube, tema, titulos as gerador
 from .config import EXT_VIDEO, PASTA_CORTES, PASTA_SCRIPT
 from .sistema import agendar as agendar_na_tela
 
@@ -53,6 +53,17 @@ class PaginaPostar:
                                             font=tema.fonte(12), corner_radius=8)
         self.caixa_titulos.pack(fill=tk.X, padx=16)
         self.caixa_titulos.bind("<KeyRelease>", lambda e: self.atualizar_previa())
+        completar = ctk.CTkFrame(esquerda, fg_color="transparent")
+        completar.pack(fill=tk.X, padx=16, pady=(6, 0))
+        tema.rotulo(completar, "Faltam títulos?", 12, suave=True).pack(side=tk.LEFT)
+        self.estilo = tema.menu(completar, list(gerador.ESTILOS), largura=110)
+        self.estilo.set(gerador.SAMBA)
+        self.estilo.pack(side=tk.LEFT, padx=(8, 4))
+        self.data_titulos = tema.campo(completar, width=100, placeholder_text="data")
+        self.data_titulos.insert(0, date.today().strftime("%d/%m/%Y"))
+        self.data_titulos.pack(side=tk.LEFT, padx=4)
+        tema.botao(completar, "Gerar os que faltam", tema.VERDE, self.completar_titulos, altura=34).pack(
+            side=tk.LEFT, padx=4)
         tema.rotulo(esquerda, "Como vai ficar", 12, True, suave=True).pack(anchor="w", padx=16, pady=(12, 2))
         self.previa = ctk.CTkTextbox(esquerda, fg_color=tema.CAMPO, text_color=tema.TEXTO, font=tema.fonte(12),
                                      corner_radius=8, state="disabled", wrap="none")
@@ -75,7 +86,7 @@ class PaginaPostar:
         for campo in (self.campo_data, self.campo_horas):
             campo.bind("<KeyRelease>", lambda e: self.atualizar_previa())
         self.mudou_por_dia(atualizar=False)
-        tema.rotulo(quadro, "Cada dia usa estes horários. Os que já passaram hoje são pulados.", 11, suave=True,
+        tema.rotulo(quadro, "Cada dia usa estes horários. Hoje, os vídeos do dia são distribuídos no tempo que ainda sobra.", 11, suave=True,
                     wraplength=300, justify="left").pack(anchor="w", padx=16, pady=(4, 12))
 
         outras = tema.cartao(direita, "Opções")
@@ -83,6 +94,15 @@ class PaginaPostar:
         self.excluir = tk.BooleanVar(value=True)
         tema.chave(outras, "Mandar o vídeo para a Lixeira depois de postar", self.excluir).pack(
             anchor="w", padx=16, pady=(10, 0))
+        linha_qtd = ctk.CTkFrame(outras, fg_color="transparent")
+        linha_qtd.pack(fill=tk.X, padx=16, pady=(10, 0))
+        tema.rotulo(linha_qtd, "Postar só os primeiros", 12, suave=True).pack(side=tk.LEFT)
+        tema.rotulo(linha_qtd, "vídeos", 12, suave=True).pack(side=tk.RIGHT)
+        self.campo_quantos = tema.campo(linha_qtd, width=70, justify="center", placeholder_text="todos")
+        self.campo_quantos.pack(side=tk.RIGHT, padx=8)
+        self.campo_quantos.bind("<KeyRelease>", lambda e: self.atualizar_previa())
+        tema.rotulo(outras, "Vazio = todos da pasta. Com um número, o robô para depois deles e o resto fica na pasta.",
+                    11, suave=True, wraplength=300, justify="left").pack(anchor="w", padx=16, pady=(2, 0))
         tema.rotulo(outras, "Descrição (opcional, igual para todos)", 12, suave=True).pack(anchor="w", padx=16,
                                                                                             pady=(10, 2))
         self.descricao = ctk.CTkTextbox(outras, height=70, fg_color=tema.CAMPO, text_color=tema.TEXTO,
@@ -142,11 +162,45 @@ class PaginaPostar:
             nomes = []
         self.videos = [os.path.join(self.pasta, n) for n in nomes]
 
+    def videos_a_postar(self):
+        """Os vídeos desta rodada: todos, ou só os primeiros N se o campo 'Postar só os primeiros' tiver um número"""
+        texto = self.campo_quantos.get().strip()
+        if texto.isdigit() and int(texto) > 0:
+            return self.videos[:int(texto)]
+        return self.videos
+
     def receber_titulos(self, lista):
         """Chamado pela página Títulos"""
         self.caixa_titulos.delete("1.0", "end")
         self.caixa_titulos.insert("1.0", "\n".join(lista))
         self.atualizar_previa()
+
+    def completar_titulos(self):
+        """Gera títulos (de outras pessoas jogando, numerados) só para os vídeos que ainda não têm"""
+        self.ler_videos()
+        existentes = self.titulos()
+        faltam = len(self.videos) - len(existentes)
+        if not self.videos:
+            avisos.avisar(self.raiz, "Escolha a pasta com os vídeos primeiro.", "aviso")
+        elif faltam <= 0:
+            avisos.avisar(self.raiz, "Todos os vídeos já têm título.", "info")
+        elif not self.data_titulos.get().strip():
+            avisos.avisar(self.raiz, "Digite a data para os títulos.", "aviso")
+        else:
+            novos = gerador.gerar(faltam, self.data_titulos.get(), estilo=self.estilo.get(),
+                                  inicio=len(existentes) + 1, numerar=True)
+            self.receber_titulos(existentes + novos)
+            avisos.avisar(self.raiz, f"{faltam} título(s) gerado(s) ✓", "sucesso", segundos=3)
+
+    def consumir_titulo(self, titulo):
+        """Tira da caixa o título que acabou de ser usado: o vídeo saiu da pasta, então os títulos seguem alinhados"""
+        linhas = self.caixa_titulos.get("1.0", "end").splitlines()
+        for i, linha in enumerate(linhas):
+            if linha.strip() == titulo.strip():
+                del linhas[i]
+                break
+        self.caixa_titulos.delete("1.0", "end")
+        self.caixa_titulos.insert("1.0", "\n".join(l for l in linhas if l.strip()))
 
     def titulos(self):
         return [t.strip() for t in self.caixa_titulos.get("1.0", "end").splitlines() if t.strip()]
@@ -158,7 +212,7 @@ class PaginaPostar:
         horarios = agenda.ler_horarios(self.campo_horas.get())
         if not horarios:
             raise ValueError("Digite pelo menos um horário, ex.: 09:00, 13:00, 19:00")
-        return agenda.planejar(len(self.videos), agenda.ler_data(self.campo_data.get()), horarios)
+        return agenda.planejar(len(self.videos_a_postar()), agenda.ler_data(self.campo_data.get()), horarios)
 
     def atualizar_previa(self):
         linhas, titulos = [], self.titulos()
@@ -172,12 +226,15 @@ class PaginaPostar:
         elif erro:
             linhas.append(erro)
         else:
-            for i, video in enumerate(self.videos):
+            usados = self.videos_a_postar()
+            for i, video in enumerate(usados):
                 quando = datas[i].strftime("%d/%m %H:%M") if datas else "na hora"
                 titulo = titulos[i] if i < len(titulos) else "⚠ SEM TÍTULO"
                 linhas.append(f"{i + 1:>2}. {os.path.basename(video)}  →  {quando}  →  {titulo}")
-            if len(titulos) < len(self.videos):
-                linhas.append(f"\n⚠ Faltam {len(self.videos) - len(titulos)} título(s): são {len(self.videos)} vídeos.")
+            if len(usados) < len(self.videos):
+                linhas.append(f"\n⏸ O robô para aqui: os outros {len(self.videos) - len(usados)} vídeo(s) ficam na pasta.")
+            if len(titulos) < len(usados):
+                linhas.append(f"\n⚠ Faltam {len(usados) - len(titulos)} título(s): são {len(usados)} vídeos.")
         self.previa.configure(state="normal")
         self.previa.delete("1.0", "end")
         self.previa.insert("1.0", "\n".join(linhas))
@@ -219,8 +276,9 @@ class PaginaPostar:
             avisos.avisar(self.raiz, "Escolha uma pasta que tenha vídeos.", "aviso")
             return
         titulos = self.titulos()
-        if len(titulos) < len(self.videos):
-            avisos.avisar(self.raiz, f"São {len(self.videos)} vídeos e só {len(titulos)} título(s). "
+        usados = self.videos_a_postar()
+        if len(titulos) < len(usados):
+            avisos.avisar(self.raiz, f"São {len(usados)} vídeos e só {len(titulos)} título(s). "
                           "Gere mais títulos ou escreva os que faltam.", "aviso")
             return
         try:
@@ -231,10 +289,10 @@ class PaginaPostar:
         quando = (f"agendados de {datas[0]:%d/%m/%Y %H:%M} até {datas[-1]:%d/%m/%Y %H:%M}" if datas
                   else "publicados na hora")
         apagar = "\nOs arquivos irão para a Lixeira depois de postados." if self.excluir.get() else ""
-        if not messagebox.askyesno("Postar no YouTube", f"Postar {len(self.videos)} vídeo(s) no seu canal, {quando}?"
+        if not messagebox.askyesno("Postar no YouTube", f"Postar {len(usados)} vídeo(s) no seu canal, {quando}?"
                                    f"{apagar}", parent=self.raiz):
             return
-        tarefas = [(v, titulos[i], datas[i] if datas else None) for i, v in enumerate(self.videos)]
+        tarefas = [(v, titulos[i], datas[i] if datas else None) for i, v in enumerate(usados)]
         self.modo_cancelar()
         self.thread = threading.Thread(target=self.postar_todos, args=(tarefas, self.excluir.get(),
                                                                          self.descricao.get("1.0", "end")), daemon=True)
@@ -275,6 +333,7 @@ class PaginaPostar:
                 robo.postar(video, titulo, quando, descricao)
                 feitos += 1
                 self.registrar(video, titulo, quando)
+                self.na_tela(self.consumir_titulo, titulo)
                 if apagar and not lixeira.enviar(video):
                     self.na_tela(avisos.avisar, self.raiz, f"Postei, mas não consegui apagar {os.path.basename(video)}.",
                                  "aviso")
@@ -283,6 +342,11 @@ class PaginaPostar:
             self.na_tela(avisos.avisar, self.raiz, f"{feitos} vídeo(s) enviados ao YouTube.", "sucesso", segundos=8)
         except robo_youtube.Cancelado:
             self.terminar(f"Cancelado — {feitos} de {total} postados. Os que faltam continuam na pasta.")
+        except robo_youtube.LimiteDeEnvios as erro:
+            self.terminar(f"Limite diário do YouTube atingido — {feitos} postado(s). Tente de novo em 24 horas.",
+                          erro=True)
+            self.na_tela(avisos.avisar, self.raiz, "O YouTube não aceita mais envios hoje nesta conta.", "erro",
+                         detalhes=str(erro))
         except robo_youtube.ErroPostagem as erro:
             self.terminar(f"Parou no vídeo {feitos + 1}: {str(erro).splitlines()[0]}", erro=True)
             self.na_tela(avisos.avisar, self.raiz, f"Parou depois de {feitos} vídeo(s) postado(s).", "erro",

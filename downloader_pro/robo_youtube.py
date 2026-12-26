@@ -19,6 +19,10 @@ class ErroPostagem(RuntimeError):
     pass
 
 
+class LimiteDeEnvios(ErroPostagem):
+    """O YouTube recusou novos envios por hoje ("O limite diário de envios foi alcançado")"""
+
+
 class Cancelado(Exception):
     pass
 
@@ -69,11 +73,24 @@ class RoboYoutube:
         if self.cancelado is not None and self.cancelado.is_set():
             raise Cancelado()
 
+    def verificar_limite(self):
+        """O Studio avisa na própria janela de envio quando a conta atingiu o limite de vídeos por dia"""
+        try:
+            if self.pagina.get_by_text(re.compile(r"limite di.rio de envios", re.I)).count():
+                raise LimiteDeEnvios("O YouTube atingiu o limite diário de envios desta conta (\"Você poderá fazer o "
+                                     "upload de mais vídeos em 24 horas\"). Tente de novo mais tarde. Nada foi "
+                                     "perdido: os vídeos que faltam continuam na pasta.")
+        except LimiteDeEnvios:
+            raise
+        except Exception:
+            pass
+
     def esperar(self, condicao, limite, descricao):
         """Espera 'condicao()' ficar verdadeira (checando o cancelamento); ErroPostagem se estourar o tempo"""
         fim = time.time() + limite
         while time.time() < fim:
             self.verificar_cancelado()
+            self.verificar_limite()
             try:
                 if condicao():
                     return
@@ -149,7 +166,8 @@ class RoboYoutube:
         self.ao_status("Esperando o envio terminar…")
         self.esperar(lambda: self.envio_terminou(), 1800, "o envio do vídeo terminar")
         p.locator("#done-button").first.click()
-        self.esperar(self.confirmou, 120, "a confirmação do YouTube")
+        self.esperar(lambda: self.fechar_aviso_de_verificacao() or self.confirmou(), 120,
+                     "a confirmação do YouTube")
         self.clicar_primeiro(["#close-button", "ytcp-button#close-button", "button:has-text('Fechar')"],
                              "o botão Fechar da confirmação", obrigatorio=False)
 
@@ -202,6 +220,18 @@ class RoboYoutube:
         texto = p.locator("ytcp-video-upload-progress").first.inner_text().lower() if p.locator(
             "ytcp-video-upload-progress").count() else ""
         return not re.search(r"enviando|processando.*(\d+)%|carregando", texto) or "concluíd" in texto
+
+    def fechar_aviso_de_verificacao(self):
+        """Se o vídeo ainda está sendo verificado, o Studio abre 'Ainda estamos verificando seu conteúdo' com um
+        botão Ok antes de agendar. Clica no Ok (o agendamento continua normalmente). Retorna False sempre."""
+        p = self.pagina
+        try:
+            if p.get_by_text(re.compile(r"Ainda estamos verificando", re.I)).count():
+                p.get_by_role("button", name=re.compile(r"^\s*ok\s*$", re.I)).first.click(timeout=3000)
+                time.sleep(1)
+        except Exception:
+            pass
+        return False
 
     def confirmou(self):
         """Depois de Concluir o Studio mostra a caixa 'Vídeo programado/publicado'"""

@@ -11,7 +11,7 @@ from .config import PASTA_SCRIPT
 
 ARQUIVO = os.path.join(PASTA_SCRIPT, "Títulos salvo.json")  # guarda o seu nome, para não digitar toda vez
 EU, OUTROS = "Eu jogando", "Outras pessoas jogando"
-QUANTIDADES = ["5", "10", "15", "20"]
+MAXIMO = 300  # títulos de uma vez
 
 
 class PaginaTitulos:
@@ -61,11 +61,11 @@ class PaginaTitulos:
         linha = ctk.CTkFrame(dados, fg_color="transparent")
         linha.pack(fill=tk.X, padx=16, pady=(14, 0))
         tema.rotulo(linha, "Quantidade de títulos", 12, suave=True).pack(side=tk.LEFT)
-        self.quantidade = tema.menu(linha, QUANTIDADES, largura=80)
-        self.quantidade.set("10")
+        self.quantidade = tema.campo(linha, width=80, justify="center")  # digite o número que quiser
+        self.quantidade.insert(0, "10")
         self.quantidade.pack(side=tk.RIGHT)
         tema.botao(dados, "🎲  GERAR TÍTULOS", tema.AZUL, self.gerar, altura=46).pack(fill=tk.X, padx=16, pady=(16, 6))
-        tema.rotulo(dados, "Clique de novo para sortear outros. Os campos de nomes podem ficar vazios.", 11,
+        tema.rotulo(dados, f"Clique de novo para sortear outros. Acima de {titulos.NUMERAR_ACIMA_DE}, os títulos ganham \"| Parte N\" no fim para não se repetirem.", 11,
                     suave=True, wraplength=300, justify="left").pack(anchor="w", padx=16, pady=(0, 14))
 
         # --- Direita: títulos gerados ---
@@ -112,7 +112,14 @@ class PaginaTitulos:
             return
         if eu:
             self.salvar_nome(nome)
-        self.mostrar(titulos.gerar(int(self.quantidade.get()), data, nome, self.campo_parceiro.get(),
+        try:
+            qtd = int(self.quantidade.get().strip())
+            if not 1 <= qtd <= MAXIMO:
+                raise ValueError
+        except ValueError:
+            avisos.avisar(self.raiz, f"Digite a quantidade de títulos (de 1 a {MAXIMO}).", "aviso")
+            return
+        self.mostrar(titulos.gerar(qtd, data, nome, self.campo_parceiro.get(),
                                        self.estilo.get()))
 
     def salvar_nome(self, nome):

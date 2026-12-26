@@ -37,20 +37,42 @@ def ler_data(texto):
     return datetime(ano + 2000 if ano < 100 else ano, int(m.group(2)), int(m.group(1))).date()
 
 
+def _horas_de_hoje(horas, limite):
+    """Horários de hoje. Se algum já passou, os vídeos do dia são redistribuídos no tempo que sobra, de 15 em 15
+    minutos, com pelo menos 30 min entre eles (se não couberem todos, os que sobram vão para o dia seguinte)."""
+    minutos = [h * 60 + m for h, m in horas]
+    if all(m > limite.hour * 60 + limite.minute for m in minutos):
+        return horas
+    agora = limite.hour * 60 + limite.minute + (1 if limite.second or limite.microsecond else 0)
+    inicio = -(-agora // 15) * 15  # próximo múltiplo de 15 minutos
+    fim = min(max(minutos), 23 * 60 + 59)
+    if inicio > fim:
+        return []
+    janela = fim - inicio
+    quantos = min(len(horas), janela // 30 + 1)
+    if quantos == 1:
+        escolhidos = [inicio]
+    else:
+        passo = janela / (quantos - 1)
+        escolhidos = [min(round((inicio + i * passo) / 15) * 15, 23 * 60 + 59) for i in range(quantos)]
+    return [(m // 60, m % 60) for m in escolhidos]
+
+
 def planejar(quantidade, data_inicial, horarios, agora=None):
     """Datas e horários dos 'quantidade' vídeos: cada dia usa os 'horarios', começando em 'data_inicial'.
 
-    Horários que já passaram (ou estão a menos de MARGEM_MINUTOS de agora) são pulados, então o primeiro
-    dia pode ter menos vídeos. Retorna uma lista de datetime, na ordem dos vídeos.
+    Se hoje alguns horários já passaram (ou estão a menos de MARGEM_MINUTOS de agora), os vídeos de hoje são
+    redistribuídos no restante do dia, então hoje também recebe a quantidade combinada sempre que couber.
+    Retorna uma lista de datetime, na ordem dos vídeos.
     """
     agora = agora or datetime.now()
     limite = agora + timedelta(minutes=MARGEM_MINUTOS)
     horas = [tuple(int(x) for x in h.split(":")) for h in sorted(horarios)]
     datas, dia = [], data_inicial
     while len(datas) < quantidade:
-        for h, m in horas:
-            quando = datetime(dia.year, dia.month, dia.day, h, m)
-            if quando > limite and len(datas) < quantidade:
-                datas.append(quando)
+        do_dia = _horas_de_hoje(horas, limite) if dia == limite.date() else (horas if dia > limite.date() else [])
+        for h, m in do_dia:
+            if len(datas) < quantidade:
+                datas.append(datetime(dia.year, dia.month, dia.day, h, m))
         dia += timedelta(days=1)
     return datas
