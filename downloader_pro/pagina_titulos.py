@@ -65,7 +65,7 @@ class PaginaTitulos:
         self.quantidade.insert(0, "10")
         self.quantidade.pack(side=tk.RIGHT)
         tema.botao(dados, "🎲  GERAR TÍTULOS", tema.AZUL, self.gerar, altura=46).pack(fill=tk.X, padx=16, pady=(16, 6))
-        tema.rotulo(dados, f"Clique de novo para sortear outros. Acima de {titulos.NUMERAR_ACIMA_DE}, os títulos ganham \"| Parte N\" no fim para não se repetirem.", 11,
+        tema.rotulo(dados, "Clique de novo para sortear outros. Os campos de nomes podem ficar vazios.", 11,
                     suave=True, wraplength=300, justify="left").pack(anchor="w", padx=16, pady=(0, 14))
 
         # --- Direita: títulos gerados ---

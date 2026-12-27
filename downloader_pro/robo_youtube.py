@@ -23,6 +23,10 @@ class LimiteDeEnvios(ErroPostagem):
     """O YouTube recusou novos envios por hoje ("O limite diário de envios foi alcançado")"""
 
 
+class NavegadorFechado(ErroPostagem):
+    """A janela do Chrome do robô foi fechada (ou o Chrome caiu) no meio da postagem"""
+
+
 class Cancelado(Exception):
     pass
 
@@ -73,6 +77,16 @@ class RoboYoutube:
         if self.cancelado is not None and self.cancelado.is_set():
             raise Cancelado()
 
+    def checar_navegador(self, erro=None):
+        """Levanta NavegadorFechado se o Chrome do robô não existe mais"""
+        fechado = "has been closed" in str(erro or "") or "closed" in str(erro or "").lower() and "target" in str(erro or "").lower()
+        try:
+            fechado = fechado or self.pagina is None or self.pagina.is_closed()
+        except Exception:
+            fechado = True
+        if fechado:
+            raise NavegadorFechado("A janela do Chrome do robô foi fechada no meio da postagem.")
+
     def verificar_limite(self):
         """O Studio avisa na própria janela de envio quando a conta atingiu o limite de vídeos por dia"""
         try:
@@ -94,8 +108,8 @@ class RoboYoutube:
             try:
                 if condicao():
                     return
-            except Exception:
-                pass
+            except Exception as erro:
+                self.checar_navegador(erro)  # janela fechada: não adianta esperar mais
             time.sleep(0.5)
         raise ErroPostagem(f"Demorou demais: {descricao}")
 
@@ -118,6 +132,39 @@ class RoboYoutube:
 
     # --- Postar um vídeo ---
     def postar(self, arquivo, titulo, quando=None, descricao=""):
+        """Envia 'arquivo' com 'titulo' (veja _postar). Se falhar, guarda uma foto da tela e o erro para diagnóstico."""
+        try:
+            self._postar(arquivo, titulo, quando, descricao)
+        except Cancelado:
+            raise
+        except Exception as erro:
+            try:
+                self.checar_navegador(erro)
+            except NavegadorFechado as fechado:
+                raise fechado from erro
+            except Exception:
+                pass
+            self.guardar_diagnostico(arquivo, erro)
+            raise
+
+    def guardar_diagnostico(self, arquivo, erro):
+        """Salva 'Diagnóstico da postagem.png' (como estava a tela do Chrome) e '.txt' (erro e textos visíveis)"""
+        base = os.path.join(PASTA_SCRIPT, "Diagnóstico da postagem")
+        try:
+            self.pagina.screenshot(path=base + ".png")
+        except Exception:
+            pass
+        try:
+            visivel = self.pagina.locator("ytcp-uploads-dialog, #dialog").first.inner_text(timeout=3000)
+        except Exception:
+            visivel = "(não consegui ler a janela)"
+        try:
+            with open(base + ".txt", "w", encoding="utf-8") as f:
+                f.write(f"Vídeo: {arquivo}\nErro: {type(erro).__name__}: {erro}\n\nTexto na janela de envio:\n{visivel}\n")
+        except OSError:
+            pass
+
+    def _postar(self, arquivo, titulo, quando=None, descricao=""):
         """Envia 'arquivo' com 'titulo'. 'quando' (datetime) agenda a publicação; sem ele, publica agora.
         Só retorna depois de o Studio confirmar. Levanta ErroPostagem/Cancelado."""
         p = self.pagina

@@ -176,7 +176,7 @@ class PaginaPostar:
         self.atualizar_previa()
 
     def completar_titulos(self):
-        """Gera títulos (de outras pessoas jogando, numerados) só para os vídeos que ainda não têm"""
+        """Gera títulos (de outras pessoas jogando) só para os vídeos que ainda não têm"""
         self.ler_videos()
         existentes = self.titulos()
         faltam = len(self.videos) - len(existentes)
@@ -188,7 +188,7 @@ class PaginaPostar:
             avisos.avisar(self.raiz, "Digite a data para os títulos.", "aviso")
         else:
             novos = gerador.gerar(faltam, self.data_titulos.get(), estilo=self.estilo.get(),
-                                  inicio=len(existentes) + 1, numerar=True)
+                                  inicio=len(existentes) + 1)
             self.receber_titulos(existentes + novos)
             avisos.avisar(self.raiz, f"{faltam} título(s) gerado(s) ✓", "sucesso", segundos=3)
 
@@ -330,7 +330,17 @@ class PaginaPostar:
             for i, (video, titulo, quando) in enumerate(tarefas):
                 self.status(f"Vídeo {i + 1} de {total}: {os.path.basename(video)}", feitos / total)
                 robo.ao_status = lambda t, i=i: self.status(f"Vídeo {i + 1} de {total} — {t}", feitos / total)
-                robo.postar(video, titulo, quando, descricao)
+                for tentativa in range(3):  # se o Chrome do robô fechar no meio, reabre e tenta o mesmo vídeo de novo
+                    try:
+                        robo.postar(video, titulo, quando, descricao)
+                        break
+                    except robo_youtube.NavegadorFechado:
+                        if tentativa == 2:
+                            raise
+                        self.status(f"Vídeo {i + 1} de {total}: o Chrome do robô fechou, reabrindo…", feitos / total)
+                        robo.fechar()
+                        robo.abrir()
+                        robo.entrar_no_estudio()
                 feitos += 1
                 self.registrar(video, titulo, quando)
                 self.na_tela(self.consumir_titulo, titulo)

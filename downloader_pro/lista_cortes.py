@@ -1,9 +1,10 @@
 """Tabela de cortes: uma linha por corte (início, fim e nome), com ordem ajustável."""
 import tkinter as tk
+from tkinter import messagebox
 
 import customtkinter as ctk
 
-from . import tema
+from . import avisos, tema
 from .arquivos import nome_de_arquivo
 from .tempos import formatar_tempo, para_segundos, tempo_curto
 
@@ -36,6 +37,8 @@ class ListaCortes(ctk.CTkFrame):
         if ao_automatico:
             tema.botao(botoes, "✨ Cortes automáticos…", tema.ROXO, ao_automatico, altura=34).pack(
                 side=tk.LEFT, padx=(8, 0))
+        tema.botao(botoes, "🗑 Limpar todos", tema.VERMELHO, self.limpar_com_confirmacao, altura=34).pack(
+            side=tk.LEFT, padx=(8, 0))
         self.quadro = ctk.CTkScrollableFrame(self, fg_color="transparent", height=altura)
         self.quadro.pack(fill=tk.BOTH, expand=True)
         self.adicionar_linha()
@@ -100,6 +103,20 @@ class ListaCortes(ctk.CTkFrame):
             linha["frame"].destroy()
         self.linhas = []
         self.adicionar_linha(focar=False)
+
+    def limpar_com_confirmacao(self):
+        """Botão 'Limpar todos': apaga a lista inteira (pergunta antes se há mais de um corte preenchido)"""
+        if self.pendentes > 0:
+            avisos.avisar(self.winfo_toplevel(), "Espere: os cortes ainda estão sendo criados.", "aviso")
+            return
+        preenchidos = sum(1 for l in self.linhas if not self.vazia(l))
+        if preenchidos == 0:
+            return
+        if preenchidos > 1 and not messagebox.askyesno(
+                "Limpar todos os cortes", f"Apagar os {preenchidos} cortes da lista? Os vídeos já gerados não são "
+                "afetados.", parent=self.winfo_toplevel()):
+            return
+        self.limpar()
 
     def adicionar_cortes(self, cortes, substituir=False, ao_terminar=None):
         """Cria várias linhas. cortes: [(início, fim, nome)] em segundos; 'substituir' apaga antes todos os

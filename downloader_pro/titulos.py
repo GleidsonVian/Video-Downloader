@@ -6,7 +6,6 @@ de jogo/energia; os de outras pessoas, emojis de roda/música, para os dois tipo
 import random
 
 LIMITE_YOUTUBE = 100  # caracteres que o YouTube aceita no título
-NUMERAR_ACIMA_DE = 15  # com mais títulos que isso, os modelos se repetem: o final "| Parte N" mantém todos diferentes
 
 # --- Eu jogando (com parceiro) ---
 EU_COM_PARCEIRO = [
@@ -118,12 +117,12 @@ def _preencher(modelo, emojis, nome, parceiro, data):
     return " ".join(texto.split())
 
 
-def gerar(quantidade, data, nome="", parceiro="", estilo=CAPOEIRA, inicio=1, numerar=None):
+def gerar(quantidade, data, nome="", parceiro="", estilo=CAPOEIRA, inicio=1, numerar=False):
     """Títulos diferentes entre si. Sem 'nome', são vídeos de outras pessoas jogando.
 
     Com 'nome' o vídeo é do próprio usuário (e 'parceiro' é com quem ele joga, se houver). Em vídeos de
     outras pessoas, 'parceiro' pode trazer os nomes de quem joga. Retorna uma lista de textos.
-    'numerar' põe " | Parte N" no fim (N começa em 'inicio'); sem informar, só vale acima de NUMERAR_ACIMA_DE.
+    'numerar' põe " | Parte N" no fim (N começa em 'inicio'); por padrão não numera.
     """
     data, nome, parceiro = data.strip(), nome.strip(), parceiro.strip()
     eu_com, eu_so, emojis_eu, outros_com, outros_sem, emojis_outros = ESTILOS[estilo]
@@ -141,8 +140,6 @@ def gerar(quantidade, data, nome="", parceiro="", estilo=CAPOEIRA, inicio=1, num
             if titulo not in titulos:
                 break
         titulos.append(titulo)
-    if numerar is None:
-        numerar = quantidade > NUMERAR_ACIMA_DE
     if numerar:
         titulos = [f"{t} | Parte {inicio + i}" for i, t in enumerate(titulos)]
     return titulos
