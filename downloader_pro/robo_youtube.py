@@ -211,10 +211,18 @@ class RoboYoutube:
             self.clicar_primeiro(["[name=PUBLIC]", "tp-yt-paper-radio-button:has-text('Público')"], "a opção Público")
 
         self.ao_status("Esperando o envio terminar…")
-        self.esperar(lambda: self.envio_terminou(), 1800, "o envio do vídeo terminar")
-        p.locator("#done-button").first.click()
-        self.esperar(lambda: self.fechar_aviso_de_verificacao() or self.confirmou(), 120,
-                     "a confirmação do YouTube")
+        for tentativa in range(4):
+            # espera o envio E a verificação de direitos terminarem; clicar antes só faz o Studio mostrar um aviso
+            self.esperar(lambda: self.envio_terminou(), 1800, "o envio e a verificação do vídeo terminarem")
+            p.locator("#done-button").first.click()
+            try:
+                self.esperar(lambda: self.fechar_aviso_de_verificacao() or self.confirmou(), 45,
+                             "a confirmação do YouTube")
+                break
+            except ErroPostagem:
+                if tentativa == 3:
+                    raise
+                self.ao_status("O YouTube ainda está verificando o vídeo, esperando para publicar de novo…")
         self.clicar_primeiro(["#close-button", "ytcp-button#close-button", "button:has-text('Fechar')"],
                              "o botão Fechar da confirmação", obrigatorio=False)
 
@@ -266,7 +274,7 @@ class RoboYoutube:
             return False
         texto = p.locator("ytcp-video-upload-progress").first.inner_text().lower() if p.locator(
             "ytcp-video-upload-progress").count() else ""
-        return not re.search(r"enviando|processando.*(\d+)%|carregando", texto) or "concluíd" in texto
+        return not re.search(r"enviando|processando.*(\d+)%|carregando|verifica\w*\D{0,12}\d+\s*%", texto) or "concluíd" in texto
 
     def fechar_aviso_de_verificacao(self):
         """Se o vídeo ainda está sendo verificado, o Studio abre 'Ainda estamos verificando seu conteúdo' com um
