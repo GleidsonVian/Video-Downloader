@@ -119,8 +119,12 @@ class PaginaTitulos:
         except ValueError:
             avisos.avisar(self.raiz, f"Digite a quantidade de títulos (de 1 a {MAXIMO}).", "aviso")
             return
-        self.mostrar(titulos.gerar(qtd, data, nome, self.campo_parceiro.get(),
-                                       self.estilo.get()))
+        parceiro, estilo = self.campo_parceiro.get(), self.estilo.get()
+        self.mostrar(titulos.gerar(qtd, data, nome, parceiro, estilo))
+        limite = titulos.capacidade(data, nome, parceiro, estilo)
+        if qtd > limite:
+            avisos.avisar(self.raiz, f"Só existem {limite} títulos diferentes para esse tipo de vídeo: a partir daí "
+                          "eles se repetem. Mude a data ou os nomes para ter outros.", "aviso", segundos=9)
 
     def salvar_nome(self, nome):
         try:

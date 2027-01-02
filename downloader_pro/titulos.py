@@ -112,34 +112,50 @@ ESTILOS = {
 }
 
 
-def _preencher(modelo, emojis, nome, parceiro, data):
-    texto = modelo.format(e=random.choice(emojis), nome=nome, parceiro=parceiro, data=data)
+def _preencher(modelo, emoji, nome, parceiro, data):
+    texto = modelo.format(e=emoji, nome=nome, parceiro=parceiro, data=data)
     return " ".join(texto.split())
 
 
+def _escolher_modelos(estilo, nome, parceiro):
+    """(modelos, emojis, nome a usar) conforme o tipo de vídeo"""
+    eu_com, eu_so, emojis_eu, outros_com, outros_sem, emojis_outros = ESTILOS[estilo]
+    if nome:
+        return (eu_com if parceiro else eu_so), emojis_eu, nome
+    if parceiro:
+        return outros_com, emojis_outros, parceiro
+    return outros_sem, emojis_outros, nome
+
+
+def _todos_diferentes(modelos, emojis, nome, parceiro, data):
+    """Todos os títulos possíveis, sem repetir, espalhando os modelos (nenhum modelo aparece duas vezes seguidas
+    antes de todos os outros terem aparecido) e com os emojis embaralhados."""
+    modelos = random.sample(modelos, len(modelos))
+    por_modelo = [random.sample(emojis, len(emojis)) for _ in modelos]
+    textos = [_preencher(m, por_modelo[i][r], nome, parceiro, data)
+              for r in range(len(emojis)) for i, m in enumerate(modelos)]
+    return list(dict.fromkeys(textos))
+
+
+def capacidade(data, nome="", parceiro="", estilo=CAPOEIRA):
+    """Quantos títulos diferentes existem para esse tipo de vídeo (acima disso, alguns se repetem)"""
+    modelos, emojis, nome = _escolher_modelos(estilo, nome.strip(), parceiro.strip())
+    return len(_todos_diferentes(modelos, emojis, nome, parceiro.strip(), data.strip()))
+
+
 def gerar(quantidade, data, nome="", parceiro="", estilo=CAPOEIRA, inicio=1, numerar=False):
-    """Títulos diferentes entre si. Sem 'nome', são vídeos de outras pessoas jogando.
+    """Títulos diferentes entre si, até o limite de 'capacidade()'. Sem 'nome', são vídeos de outras pessoas jogando.
 
     Com 'nome' o vídeo é do próprio usuário (e 'parceiro' é com quem ele joga, se houver). Em vídeos de
     outras pessoas, 'parceiro' pode trazer os nomes de quem joga. Retorna uma lista de textos.
     'numerar' põe " | Parte N" no fim (N começa em 'inicio'); por padrão não numera.
     """
     data, nome, parceiro = data.strip(), nome.strip(), parceiro.strip()
-    eu_com, eu_so, emojis_eu, outros_com, outros_sem, emojis_outros = ESTILOS[estilo]
-    if nome:
-        modelos, emojis = (eu_com if parceiro else eu_so), emojis_eu
-    elif parceiro:
-        modelos, emojis, nome = outros_com, emojis_outros, parceiro
-    else:
-        modelos, emojis = outros_sem, emojis_outros
-    modelos = random.sample(modelos, len(modelos))  # embaralha: cada modelo só se repete depois de todos usados
+    modelos, emojis, nome = _escolher_modelos(estilo, nome, parceiro)
     titulos = []
-    for i in range(quantidade):
-        for _ in range(20):  # com mais títulos que modelos, o emoji diferente evita cópias idênticas
-            titulo = _preencher(modelos[i % len(modelos)], emojis, nome, parceiro, data)
-            if titulo not in titulos:
-                break
-        titulos.append(titulo)
+    while len(titulos) < quantidade:  # passou da capacidade: recomeça com outra ordem (aí alguns se repetem)
+        titulos += _todos_diferentes(modelos, emojis, nome, parceiro, data)
+    titulos = titulos[:quantidade]
     if numerar:
         titulos = [f"{t} | Parte {inicio + i}" for i, t in enumerate(titulos)]
     return titulos

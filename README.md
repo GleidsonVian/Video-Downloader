@@ -133,13 +133,25 @@ downloader_pro/
   midia.py                 dados de arquivos de vídeo/áudio (ffprobe)
   painel_montagem.py       opção de juntar os cortes
   seletor.py               janelas para escolher cortes já gerados e músicas
-  editor.py                página Editar
+  editor.py                página Editar (janela, player, lista e projeto salvo)
+  geracao.py               página Editar: geração dos cortes, montagem e vinhetas em segundo plano
   biblioteca.py            página Biblioteca
   interface.py             janela principal com menu lateral (Baixar · Editar · Biblioteca)
   pagina_baixar.py         página Baixar (download de vídeo e MP3)
   avisos.py                avisos discretos no canto da janela
   sistema.py               utilitários de janela e processos
+testes/                    testes automáticos (agenda, títulos, tempos, nomes, lote, formatos)
 ```
+
+## Testes automáticos
+
+Rodam em menos de 1 segundo, sem abrir janelas nem usar o ffmpeg. Dê duplo clique em `Rodar testes.bat` ou, no terminal:
+
+```
+python -m unittest discover -s testes -t .
+```
+
+Rode depois de mexer em `agenda.py`, `titulos.py`, `lote.py`, `formatos.py` ou `tempos.py`.
 
 ## Problemas comuns
 

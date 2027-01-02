@@ -176,21 +176,32 @@ class PaginaPostar:
         self.atualizar_previa()
 
     def completar_titulos(self):
-        """Gera títulos (de outras pessoas jogando) só para os vídeos que ainda não têm"""
+        """Gera títulos só para os vídeos que ainda não têm; se todos já têm, sorteia títulos novos para todos"""
         self.ler_videos()
         existentes = self.titulos()
         faltam = len(self.videos) - len(existentes)
         if not self.videos:
             avisos.avisar(self.raiz, "Escolha a pasta com os vídeos primeiro.", "aviso")
-        elif faltam <= 0:
-            avisos.avisar(self.raiz, "Todos os vídeos já têm título.", "info")
         elif not self.data_titulos.get().strip():
             avisos.avisar(self.raiz, "Digite a data para os títulos.", "aviso")
+        elif faltam <= 0:  # já tem título para todos: sorteia títulos novos no lugar dos atuais
+            novos = gerador.gerar(len(self.videos), self.data_titulos.get(), estilo=self.estilo.get())
+            self.receber_titulos(novos)
+            self.avisar_se_repete(len(novos))
+            avisos.avisar(self.raiz, f"{len(novos)} título(s) novo(s) sorteado(s) ✓", "sucesso", segundos=3)
         else:
             novos = gerador.gerar(faltam, self.data_titulos.get(), estilo=self.estilo.get(),
                                   inicio=len(existentes) + 1)
             self.receber_titulos(existentes + novos)
+            self.avisar_se_repete(len(existentes) + len(novos))
             avisos.avisar(self.raiz, f"{faltam} título(s) gerado(s) ✓", "sucesso", segundos=3)
+
+    def avisar_se_repete(self, total):
+        """Sem o '| Parte N' existe um número limitado de títulos diferentes: avisa quando o pedido passa dele"""
+        limite = gerador.capacidade(self.data_titulos.get(), estilo=self.estilo.get())
+        if total > limite:
+            avisos.avisar(self.raiz, f"Só existem {limite} títulos diferentes: a partir daí eles se repetem. "
+                          "Mude a data para ter outros.", "aviso", segundos=9)
 
     def consumir_titulo(self, titulo):
         """Tira da caixa o título que acabou de ser usado: o vídeo saiu da pasta, então os títulos seguem alinhados"""
